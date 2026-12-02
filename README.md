@@ -40,4 +40,18 @@ Akun dengan email `petugas@samsat.signalplus.id` atau email yang didaftarkan di 
 npm run typecheck
 npm run lint
 npm run test
+npm run build
 ```
+
+---
+
+## Hosting Sementara ke Vercel
+
+1. **Import Repository di Vercel**: Hubungkan akun GitHub ke [vercel.com](https://vercel.com), klik **Add New → Project**, lalu pilih repository `Signal-`.
+2. **Environment Variables**: Salin seluruh key dari [`.env.example`](.env.example) / `.env.local` Anda ke **Settings → Environment Variables** di Vercel (`NEXT_PUBLIC_FIREBASE_*`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `PAYMENT_MODE`, `MIDTRANS_SERVER_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `ETBPKP_JWT_SECRET`, `STAFF_EMAILS`, `NEXT_PUBLIC_STAFF_EMAILS`, dan `NEXT_PUBLIC_APP_BASE_URL` diisi domain `https://...vercel.app` setelah deploy).
+3. **Firebase Authorized Domains & Firestore Rules**:
+   - Tambahkan domain `*.vercel.app` (domain project Vercel Anda) ke **Firebase Console → Authentication → Settings → Authorized domains** agar login Email/Password & Google Sign-In berjalan.
+   - Pastikan isi `firestore.rules` sudah dipublikasikan di **Firebase Console → Firestore Database → Rules**.
+4. **Midtrans Sandbox Webhook (Opsional/Direkomendasikan)**:
+   - Di **Midtrans Sandbox Dashboard → Settings → Configuration → Payment Notification URL**, isi `https://<domain-vercel-anda>.vercel.app/api/webhook/midtrans`.
+   - Di **Settings → Snap Preferences → Finish Redirect URL**, isi `https://<domain-vercel-anda>.vercel.app/bayar`.

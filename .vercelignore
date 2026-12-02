@@ -1,0 +1,20 @@
+# Dependencies & local build artifacts
+node_modules
+.next
+out
+
+# Local secrets (set Environment Variables in Vercel Dashboard instead)
+.env
+.env*.local
+
+# Firebase Cloud Functions & Capacitor Android (not part of Vercel web build)
+functions
+android
+
+# Test & debug artifacts
+tests
+test-results
+playwright-report
+coverage
+*.log
+SIGNAL-Plus-Lengkap-Antigravity.md

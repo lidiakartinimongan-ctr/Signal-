@@ -1,9 +1,10 @@
 export function buildVerifyUrl(qrToken: string): string {
+  const vercelUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "";
   const base =
     typeof window !== "undefined"
       ? window.location.origin
-      : process.env.NEXT_PUBLIC_APP_BASE_URL || "http://localhost:3000";
-  return `${base}/verify/${encodeURIComponent(qrToken)}`;
+      : process.env.NEXT_PUBLIC_APP_BASE_URL || vercelUrl || "http://localhost:3000";
+  return `${base.replace(/\/+$/, "")}/verify/${encodeURIComponent(qrToken)}`;
 }
 
 export function getDaysRemaining(expiresAtIso: string): {

@@ -3,8 +3,12 @@ import { isStaffEmail } from "@/lib/constants";
 import type { UserRole } from "@/types/user";
 
 function getPrivateKey(): string {
-  const raw = process.env.FIREBASE_PRIVATE_KEY || "";
-  return raw.replace(/\\n/g, "\n");
+  const raw = (process.env.FIREBASE_PRIVATE_KEY || "").trim();
+  const unquoted =
+    (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
+      ? raw.slice(1, -1)
+      : raw;
+  return unquoted.replace(/\\n/g, "\n");
 }
 
 export function isFirebaseAdminConfigured(): boolean {

@@ -558,10 +558,16 @@ export async function createTransactionServer(params: {
   const now = new Date().toISOString();
   const snapOrderId = `${tx.id}-${Date.now().toString(36).toUpperCase()}`;
 
+  const envOrigin = (
+    process.env.NEXT_PUBLIC_APP_BASE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "")
+  ).replace(/\/+$/, "");
+
   const baseOrigin =
     params.appOrigin && /^https?:\/\//i.test(params.appOrigin)
       ? params.appOrigin.replace(/\/+$/, "")
-      : process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") || "";
+      : envOrigin;
 
   const gatewayInput = {
     orderId: snapOrderId,
