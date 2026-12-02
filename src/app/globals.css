@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Primary — Biru Samsat */
+  --signal-blue-900: #0A2A5E;
+  --signal-blue-700: #0B3D91;
+  --signal-blue-500: #2563EB;
+  --signal-blue-100: #DBEAFE;
+  --signal-blue-50: #EFF6FF;
+
+  /* Accent — Emas Samsat */
+  --signal-gold-500: #C9A227;
+  --signal-gold-100: #FEF9C3;
+
+  /* Status */
+  --signal-success-600: #16A34A;
+  --signal-success-100: #DCFCE7;
+  --signal-warning-500: #EAB308;
+  --signal-warning-100: #FEF9C3;
+  --signal-danger-600: #DC2626;
+  --signal-danger-100: #FEE2E2;
+  --signal-info-600: #0284C7;
+  --signal-info-100: #E0F2FE;
+
+  /* Netral */
+  --signal-ink: #0F172A;
+  --signal-ink-soft: #475569;
+  --signal-ink-faint: #94A3B8;
+  --signal-line: #E2E8F0;
+  --signal-bg: #F1F5F9;
+  --signal-card: #FFFFFF;
+
+  /* Spacing & Radius */
+  --space-page: 16px;
+  --space-card: 16px;
+  --space-section: 20px;
+  --space-stack: 12px;
+  --radius-card: 16px;
+  --radius-button: 12px;
+  --radius-badge: 999px;
+  --radius-input: 12px;
+  --radius-qr: 16px;
+}
+
+html,
+body {
+  background: #E2E8F0;
+  color: #0F172A;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Frame HP di desktop */
+.phone-frame {
+  max-width: 430px;
+  margin: 0 auto;
+  background: #F1F5F9;
+  height: 100dvh;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .phone-frame {
+    margin: 24px auto;
+    border-radius: 28px;
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.25);
+    min-height: 850px;
+    max-height: 850px;
+    overflow: hidden;
+    border: 8px solid #0F172A;
+  }
+}
+
+/* Plat nomor */
+.plate {
+  font-family: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: #0F172A;
+  color: #ffffff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Animasi denyut untuk tracking aktif */
+@keyframes pulse-dot {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(37, 99, 235, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 1.6s infinite;
+}
+
+/* Animasi highlight total saat ganti kurir */
+@keyframes flash-total {
+  0% {
+    background: #FEF9C3;
+  }
+  100% {
+    background: transparent;
+  }
+}
+.flash-total {
+  animation: flash-total 0.8s ease-out;
+}
+
+/* Skeleton loading */
+.skeleton {
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s infinite;
+}
+@keyframes skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}

@@ -1,0 +1,220 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  CarFront,
+  ClipboardEdit,
+  FileSpreadsheet,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { AuthGuard } from "@/components/layout/AuthGuard";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { ScrollableSelect } from "@/components/ui/scrollable-select";
+import { useAuth } from "@/hooks/useAuth";
+import { useVehicles } from "@/hooks/useVehicles";
+import {
+  normalizeVehicleCategoryLabel,
+  VEHICLE_CATEGORY_OPTIONS,
+} from "@/lib/constants";
+import { getAuthToken } from "@/lib/firebase/auth";
+import { notifyLocalVehiclesUpdate } from "@/lib/firebase/firestore";
+import { useAppStore } from "@/store/appStore";
+
+const FILTER_OPTIONS = [
+  "SEMUA KENDARAAN",
+  ...VEHICLE_CATEGORY_OPTIONS.map((v) => v.label),
+];
+
+export default function KendaraanPage() {
+  const { user } = useAuth();
+  const { vehicles, loading } = useVehicles(user?.uid);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [categoryFilter, setCategoryFilter] = useState("SEMUA KENDARAAN");
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const filteredVehicles = useMemo(() => {
+    if (categoryFilter === "SEMUA KENDARAAN") return vehicles;
+    return vehicles.filter(
+      (v) => normalizeVehicleCategoryLabel(v.vehicleType) === categoryFilter
+    );
+  }, [vehicles, categoryFilter]);
+
+  const handleDelete = async (vehicleId: string, plate: string) => {
+    setDeletingId(vehicleId);
+    try {
+      const token = await getAuthToken();
+      const res = await fetch(`/api/vehicles?id=${encodeURIComponent(vehicleId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Gagal menghapus kendaraan");
+      notifyLocalVehiclesUpdate();
+      setMenuOpenId(null);
+      showToast("info", `Kendaraan ${plate} dihapus dari daftar.`);
+    } catch {
+      showToast("error", "Gagal menghapus kendaraan.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <AuthGuard>
+      <div className="space-y-4">
+        <h1 className="text-[22px] font-bold text-center text-signal-ink">Kendaraan</h1>
+
+        {/* Card Pilih Kendaraan + Tambah Kendaraan sesuai foto referensi */}
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[14px] font-bold text-signal-ink">Pilih Kendaraan</span>
+            <Link
+              href="/kendaraan/tambah"
+              className="inline-flex items-center gap-1 text-[13px] font-bold text-signal-blue-700 hover:underline"
+              data-testid="add-vehicle-link"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Tambah Kendaraan
+            </Link>
+          </div>
+
+          <ScrollableSelect
+            ariaLabel="Filter jenis kendaraan"
+            value={categoryFilter}
+            options={FILTER_OPTIONS}
+            onChange={setCategoryFilter}
+          />
+        </Card>
+
+        {loading ? (
+          <div className="space-y-3">
+            <div className="skeleton h-32 w-full rounded-card" />
+            <div className="skeleton h-32 w-full rounded-card" />
+          </div>
+        ) : filteredVehicles.length === 0 ? (
+          <Card className="py-8 text-center space-y-3">
+            <CarFront className="h-11 w-11 mx-auto text-signal-inkFaint" aria-hidden="true" />
+            <div>
+              <h2 className="text-[16px] font-bold text-signal-ink">
+                {vehicles.length === 0
+                  ? "Belum Ada Kendaraan Terdaftar"
+                  : "Tidak Ada Kendaraan pada Kategori Ini"}
+              </h2>
+              <p className="mt-1 text-[13px] text-signal-inkSoft">
+                Tambahkan kendaraan milik sendiri atau keluarga satu KK untuk langsung digunakan pada
+                Cek Ranmor, Cek Pajak, dan Pengajuan DS.
+              </p>
+            </div>
+            <Link href="/kendaraan/tambah" className="inline-block">
+              <Button size="sm" variant="primary">
+                <Plus className="h-4 w-4 inline mr-1.5" />
+                Tambah Kendaraan
+              </Button>
+            </Link>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {filteredVehicles.map((v) => {
+              const ownerDisplay = (v.ownerName || user?.name || "WAJIB PAJAK").toUpperCase();
+              const isMenuOpen = menuOpenId === v.id;
+
+              return (
+                <div
+                  key={v.id}
+                  className="relative rounded-card border border-signal-blue-100 bg-gradient-to-r from-signal-blue-50 via-white to-amber-50/75 p-4 shadow-card space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-signal-inkSoft">Atas Nama</p>
+                      <p className="mt-0.5 text-[14px] font-extrabold uppercase tracking-wide text-signal-ink truncate">
+                        {ownerDisplay}
+                      </p>
+                      {v.ownershipType === "KELUARGA_KK" && (
+                        <span className="mt-1 inline-block rounded-badge bg-signal-blue-100 px-2 py-0.5 text-[9px] font-bold text-signal-blue-700">
+                          KELUARGA SATU KK
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-label={`Opsi untuk ${v.plate}`}
+                        onClick={() => setMenuOpenId(isMenuOpen ? null : v.id)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-signal-inkSoft hover:bg-white/80 hover:text-signal-ink"
+                      >
+                        <MoreHorizontal className="h-5 w-5" />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div className="absolute right-0 top-9 z-30 w-48 rounded-input border border-signal-line bg-white py-1 shadow-modal text-[12px]">
+                          <Link
+                            href="/cek-ranmor"
+                            onClick={() => setMenuOpenId(null)}
+                            className="flex items-center gap-2 px-3 py-2 font-semibold text-signal-ink hover:bg-signal-blue-50"
+                          >
+                            <Search className="h-3.5 w-3.5 text-signal-blue-700" />
+                            Cek Ranmor
+                          </Link>
+                          <Link
+                            href="/cek-pajak"
+                            onClick={() => setMenuOpenId(null)}
+                            className="flex items-center gap-2 px-3 py-2 font-semibold text-signal-ink hover:bg-signal-blue-50"
+                          >
+                            <FileSpreadsheet className="h-3.5 w-3.5 text-signal-blue-700" />
+                            Cek Pajak
+                          </Link>
+                          <Link
+                            href="/pengajuan"
+                            onClick={() => setMenuOpenId(null)}
+                            className="flex items-center gap-2 px-3 py-2 font-semibold text-signal-ink hover:bg-signal-blue-50"
+                          >
+                            <ClipboardEdit className="h-3.5 w-3.5 text-signal-blue-700" />
+                            Ajukan Pengesahan DS
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={deletingId === v.id}
+                            onClick={() => void handleDelete(v.id, v.plate)}
+                            className="flex w-full items-center gap-2 px-3 py-2 font-semibold text-signal-danger-600 hover:bg-signal-danger-100/60"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {deletingId === v.id ? "Menghapus..." : "Hapus Kendaraan"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-signal-inkSoft">Merek/Tipe</p>
+                      <p className="mt-0.5 text-[14px] font-extrabold uppercase text-signal-ink truncate">
+                        {v.brand} ({v.year})
+                      </p>
+                      <p className="mt-0.5 text-[10px] font-semibold text-signal-inkSoft">
+                        {normalizeVehicleCategoryLabel(v.vehicleType)} • {v.samsatRegion}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[11px] font-medium text-signal-inkSoft">Plat Nomor</p>
+                      <p className="mt-0.5 font-mono text-[15px] font-extrabold text-signal-ink">
+                        {v.plate}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </AuthGuard>
+  );
+}
