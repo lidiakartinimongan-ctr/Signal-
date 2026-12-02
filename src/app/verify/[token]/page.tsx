@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { VerifyResult, type VerifyResponseData } from "@/components/etbpkp/VerifyResult";
@@ -47,13 +48,14 @@ export default function VerifyTokenPage() {
     <div className="min-h-screen w-full md:py-2">
       <div className="phone-frame">
         <header className="bg-signal-blue-700 text-white px-4 py-4 border-b-[3px] border-signal-gold-500 flex items-center gap-3">
-          <ShieldCheck className="h-6 w-6 text-signal-gold-500 shrink-0" />
-          <div>
-            <h1 className="text-[18px] font-extrabold">Verifikasi e-TBPKP SIGNAL+</h1>
+          <BrandLogo size="xs" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[18px] font-extrabold truncate">Verifikasi e-TBPKP SIGNAL+</h1>
             <p className="text-[11px] text-blue-100">
               Portal Pemeriksaan Petugas Lapangan (JWT HS256)
             </p>
           </div>
+          <ShieldCheck className="h-5 w-5 text-signal-gold-500 shrink-0" />
         </header>
 
         <main className="flex-1 overflow-y-auto px-4 py-5 space-y-4">

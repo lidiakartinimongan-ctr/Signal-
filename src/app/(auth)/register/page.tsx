@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, ArrowLeft } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ToastBanner } from "@/components/ui/toast";
@@ -58,10 +59,11 @@ export default function RegisterPage() {
           <Link
             href="/login"
             aria-label="Kembali ke halaman masuk"
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
+          <BrandLogo size="xs" />
           <div>
             <h1 className="text-[18px] font-bold">Daftar Akun SIGNAL+</h1>
             <p className="text-[11px] text-blue-100">Registrasi Wajib Pajak Baru</p>

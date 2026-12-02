@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ToastBanner } from "@/components/ui/toast";
@@ -157,13 +158,11 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen w-full md:py-2">
       <div className="phone-frame">
-        <div className="bg-signal-blue-700 text-white px-5 py-6 border-b-[3px] border-signal-gold-500">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-signal-blue-700 font-extrabold text-xl shadow">
-              S+
-            </div>
+        <div className="bg-signal-blue-700 text-white px-5 py-5 border-b-[3px] border-signal-gold-500">
+          <div className="flex flex-col items-center text-center gap-2">
+            <BrandLogo size="lg" />
             <div>
-              <h1 className="text-[22px] font-extrabold tracking-tight">SIGNAL+</h1>
+              <h1 className="text-[20px] font-extrabold tracking-tight">SIGNAL+</h1>
               <p className="text-[12px] text-blue-100">
                 Samsat Digital Nasional Plus • Layanan Pajak Kendaraan Terbarukan
               </p>
@@ -276,20 +275,6 @@ export default function LoginPage() {
               <Link href="/register" className="font-semibold text-signal-blue-700 hover:underline">
                 Daftar Akun Baru
               </Link>
-            </p>
-          </Card>
-
-          <Card className="bg-signal-blue-50/70 border-signal-blue-100 space-y-1.5">
-            <div className="flex items-center gap-2 text-[12px] font-bold text-signal-blue-900">
-              <ShieldCheck className="h-4 w-4 text-signal-blue-700" />
-              <span>Akses Portal Petugas / Admin Samsat</span>
-            </div>
-            <p className="text-[12px] text-signal-inkSoft leading-relaxed">
-              Petugas yang masuk dengan email terdaftar (mis.{" "}
-              <span className="font-mono text-signal-ink">petugas@samsat.signalplus.id</span> atau
-              email di <span className="font-mono text-signal-ink">STAFF_EMAILS</span>) akan
-              otomatis diarahkan ke Dashboard Admin untuk memverifikasi DS, memperbarui resi
-              pengiriman, dan membalas tiket wajib pajak.
             </p>
           </Card>
         </div>

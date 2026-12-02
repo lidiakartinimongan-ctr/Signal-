@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ShieldCheck, User, X } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useAuth } from "@/hooks/useAuth";
 import { useAppStore } from "@/store/appStore";
 import type { Transaction } from "@/types/transaction";
@@ -36,9 +37,7 @@ export function Header({ transaction }: { transaction: Transaction | null }) {
           className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-gold-500 rounded-lg min-w-0"
           aria-label={isStaff ? "Portal Admin SIGNAL+" : "Beranda SIGNAL+"}
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-white text-signal-blue-700 font-extrabold text-[15px] tracking-tight shadow-sm">
-            S+
-          </div>
+          <BrandLogo size="sm" />
           <div className="leading-tight truncate">
             <div className="flex items-center gap-1.5">
               <span className="text-[15px] font-extrabold tracking-tight">SIGNAL+</span>
