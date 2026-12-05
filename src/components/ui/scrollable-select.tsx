@@ -10,12 +10,14 @@ export function ScrollableSelect({
   onChange,
   placeholder = "Pilih opsi...",
   ariaLabel,
+  alignRight = false,
 }: {
   value: string;
   options: string[];
   onChange: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
+  alignRight?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -69,7 +71,10 @@ export function ScrollableSelect({
         <ul
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute left-0 z-40 mt-1 max-h-44 min-w-full w-max max-w-[260px] overflow-y-auto rounded-input border border-signal-line bg-white py-1 shadow-modal"
+          className={cn(
+            "absolute z-40 mt-1 max-h-48 min-w-full w-max max-w-[320px] overflow-y-auto rounded-input border border-signal-line bg-white py-1 shadow-modal",
+            alignRight ? "right-0" : "left-0"
+          )}
         >
           {options.map((opt) => {
             const selected = opt === value;

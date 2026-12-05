@@ -23,7 +23,14 @@ import { checkIdempotencyState } from "@/lib/server/idempotency";
 import { getEtbpkpExpiryDays, signEtbpkpToken, verifyEtbpkpToken } from "@/lib/server/jwt";
 import { isTimestampWithinTolerance, verifyMidtransSignature } from "@/lib/server/verifySignature";
 import { maskNik } from "@/lib/utils/maskNik";
-import { normalizeTransaction } from "@/lib/utils/normalizeTransaction";
+import {
+  computePaidTaxExpiryIso,
+  normalizeTransaction,
+} from "@/lib/utils/normalizeTransaction";
+import {
+  deduplicateTransactionsPerVehicle,
+  getVehicleSubmissionEligibility,
+} from "@/lib/utils/vehicleEligibility";
 import type {
   DeliveryOption,
   DeliveryStatus,
@@ -175,7 +182,7 @@ export interface SubmitDsInput {
   brand: string;
   vehicleType: VehicleType;
   year: number;
-  stnkExpiry: string;
+  stnkExpiry?: string;
   samsatRegion: string;
   deliveryOption: DeliveryOption;
   shippingAddress: string;
@@ -193,25 +200,6 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
   const db = getAdminDb();
   const store = getMemoryStore();
 
-  let fallbackNikMasked = "Belum diisi";
-  if (db) {
-    const existingUserSnap = await db.collection("users").doc(input.ownerUid).get();
-    if (existingUserSnap.exists) {
-      fallbackNikMasked = (existingUserSnap.data()?.nikMasked as string) || "Belum diisi";
-    }
-  } else {
-    fallbackNikMasked = store.users.get(input.ownerUid)?.nikMasked || "Belum diisi";
-  }
-
-  const nikMasked =
-    input.nik && /^\d{16}$/.test(input.nik.trim())
-      ? maskNik(input.nik)
-      : fallbackNikMasked;
-
-  if (!nikMasked || nikMasked === "Belum diisi") {
-    throw new Error("NIK wajib 16 digit angka sesuai e-KTP.");
-  }
-
   let existingTx: Transaction | null = null;
   if (input.transactionId) {
     existingTx = await getTxRaw(input.transactionId);
@@ -226,6 +214,67 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
     }
   }
 
+  const userTransactions = await listUserTransactionsServer(input.ownerUid);
+  const eligibility = getVehicleSubmissionEligibility(
+    normalizedPlate,
+    userTransactions,
+    input.transactionId
+  );
+  if (!eligibility.eligible) {
+    throw new Error(
+      eligibility.reason ||
+        `Kendaraan ${normalizedPlate} belum memenuhi syarat untuk pengajuan DS ulang.`
+    );
+  }
+  if (!existingTx && eligibility.status === "PERLU_REVISI" && eligibility.transaction) {
+    existingTx = eligibility.transaction;
+  }
+
+  const vehicleId =
+    existingTx?.vehicleId ||
+    `veh-${input.ownerUid.slice(0, 6)}-${normalizedPlate.replace(/\s+/g, "").toLowerCase()}`;
+
+  let existingVehicle: Vehicle | undefined;
+  if (db) {
+    const vehSnap = await db.collection("vehicles").doc(vehicleId).get();
+    if (vehSnap.exists) {
+      existingVehicle = vehSnap.data() as Vehicle;
+    }
+  } else {
+    existingVehicle = store.vehicles.get(vehicleId);
+  }
+
+  let fallbackNikMasked = "Belum diisi";
+  if (db) {
+    const existingUserSnap = await db.collection("users").doc(input.ownerUid).get();
+    if (existingUserSnap.exists) {
+      fallbackNikMasked = (existingUserSnap.data()?.nikMasked as string) || "Belum diisi";
+    }
+  } else {
+    fallbackNikMasked = store.users.get(input.ownerUid)?.nikMasked || "Belum diisi";
+  }
+
+  const providedValidNik = Boolean(input.nik && /^\d{16}$/.test(input.nik.trim()));
+  const nikMasked = providedValidNik
+    ? maskNik(input.nik!)
+    : existingVehicle?.ownershipType === "KELUARGA_KK" && existingVehicle?.ownerNikMasked
+    ? existingVehicle.ownerNikMasked
+    : fallbackNikMasked !== "Belum diisi"
+    ? fallbackNikMasked
+    : existingVehicle?.ownerNikMasked || "Belum diisi";
+
+  if (!nikMasked || nikMasked === "Belum diisi") {
+    throw new Error("NIK wajib 16 digit angka sesuai e-KTP.");
+  }
+
+  const resolvedStnkExpiry =
+    input.stnkExpiry?.trim() || existingTx?.stnkExpiry || existingVehicle?.stnkExpiry || now;
+
+  const profileNikMasked =
+    existingVehicle?.ownershipType === "KELUARGA_KK" && fallbackNikMasked !== "Belum diisi"
+      ? fallbackNikMasked
+      : nikMasked;
+
   // Update user profile (preserving existing role)
   if (db) {
     const userRef = db.collection("users").doc(input.ownerUid);
@@ -236,7 +285,7 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
       name: input.ownerName.trim(),
       email: input.ownerEmail || (userSnap.data()?.email as string) || "",
       phone: input.phone.trim(),
-      nikMasked,
+      nikMasked: profileNikMasked,
       address: cleanObj(input.address),
       role: existingRole || "warga",
       profileCompleted: true,
@@ -251,7 +300,7 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
       name: input.ownerName.trim(),
       email: input.ownerEmail || prevUser?.email || "",
       phone: input.phone.trim(),
-      nikMasked,
+      nikMasked: profileNikMasked,
       address: cleanObj(input.address),
       role: prevUser?.role || "warga",
       profileCompleted: true,
@@ -260,23 +309,25 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
     });
   }
 
-  const vehicleId =
-    existingTx?.vehicleId ||
-    `veh-${input.ownerUid.slice(0, 6)}-${normalizedPlate.replace(/\s+/g, "").toLowerCase()}`;
-
   const vehicle: Vehicle = cleanObj({
     id: vehicleId,
     ownerUid: input.ownerUid,
+    ownerName: existingVehicle?.ownerName || input.ownerName.trim(),
+    ownershipType: existingVehicle?.ownershipType || "SENDIRI",
+    ownerNikMasked:
+      existingVehicle?.ownershipType === "KELUARGA_KK" && providedValidNik
+        ? maskNik(input.nik!)
+        : existingVehicle?.ownerNikMasked,
     plate: normalizedPlate,
     chassisLast5: input.chassisLast5.trim().toUpperCase(),
     bpkbNumber: input.bpkbNumber?.trim().toUpperCase() || undefined,
     brand: input.brand.trim(),
     vehicleType: input.vehicleType,
     year: input.year,
-    stnkExpiry: input.stnkExpiry,
+    stnkExpiry: resolvedStnkExpiry,
     samsatRegion: input.samsatRegion,
     verificationStatus: "MENUNGGU_VERIFIKASI",
-    createdAt: existingTx?.createdAt || now,
+    createdAt: existingVehicle?.createdAt || existingTx?.createdAt || now,
     updatedAt: now,
   });
 
@@ -299,7 +350,7 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
     vehicleId: vehicle.id,
     plate: normalizedPlate,
     vehicleBrand: `${input.brand.trim()} (${input.year})`,
-    stnkExpiry: input.stnkExpiry,
+    stnkExpiry: resolvedStnkExpiry,
     submissionStatus: "MENUNGGU_VERIFIKASI_ADMIN",
     ds: {
       nikMasked,
@@ -317,7 +368,7 @@ export async function submitDsApplicationServer(input: SubmitDsInput): Promise<{
     },
     bill,
     payment: existingTx?.payment || {
-      method: "DANA",
+      method: "QRIS",
       provider: isMidtransEnabled() ? "midtrans" : "mock",
       orderId: txId,
       idempotencyKey: `PAY-${txId}-001`,
@@ -361,15 +412,16 @@ export async function listUserTransactionsServer(ownerUid: string): Promise<Tran
       .where("ownerUid", "==", ownerUid)
       .limit(30)
       .get();
-    return snap.docs
-      .map((d) => normalizeTransaction({ ...(d.data() as Partial<Transaction>), id: d.id }))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const list = snap.docs.map((d) =>
+      normalizeTransaction({ ...(d.data() as Partial<Transaction>), id: d.id })
+    );
+    return deduplicateTransactionsPerVehicle(list);
   }
 
-  return Array.from(getMemoryStore().transactions.values())
+  const list = Array.from(getMemoryStore().transactions.values())
     .filter((t) => t.ownerUid === ownerUid)
-    .map((t) => normalizeTransaction(t))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .map((t) => normalizeTransaction(t));
+  return deduplicateTransactionsPerVehicle(list);
 }
 
 export async function getTransactionForRequester(
@@ -655,6 +707,10 @@ export async function createTransactionServer(params: {
   };
 }
 
+function computeRenewedStnkExpiry(paidAtIso?: string): string {
+  return computePaidTaxExpiryIso(paidAtIso);
+}
+
 function buildSettledTransaction(
   tx: Transaction,
   payload: { transaction_status: string; payment_type?: string }
@@ -699,6 +755,7 @@ function buildSettledTransaction(
 
   return {
     ...tx,
+    stnkExpiry: computeRenewedStnkExpiry(now),
     submissionStatus: "LUNAS",
     payment: {
       ...tx.payment,
@@ -741,7 +798,12 @@ async function applySettlementAtomic(params: {
     const result = await db.runTransaction(async (t) => {
       const txRef = db.collection("transactions").doc(params.tx.id);
       const idemRef = db.collection("idempotencyKeys").doc(params.incomingKey);
-      const [freshSnap, idemSnap] = await Promise.all([t.get(txRef), t.get(idemRef)]);
+      const vehRef = db.collection("vehicles").doc(params.tx.vehicleId);
+      const [freshSnap, idemSnap, vehSnap] = await Promise.all([
+        t.get(txRef),
+        t.get(idemRef),
+        t.get(vehRef),
+      ]);
       const freshTx = normalizeTransaction({
         ...(freshSnap.data() as Partial<Transaction>),
         id: freshSnap.id,
@@ -764,6 +826,16 @@ async function applySettlementAtomic(params: {
           ownerUid: freshTx.ownerUid,
           processedAt: new Date().toISOString(),
         });
+        if (vehSnap.exists) {
+          t.set(
+            vehRef,
+            {
+              stnkExpiry: updatedTx.stnkExpiry,
+              updatedAt: updatedTx.updatedAt,
+            },
+            { merge: true }
+          );
+        }
       }
       return { duplicate: false as const, tx: updatedTx };
     });
@@ -830,6 +902,14 @@ async function applySettlementAtomic(params: {
   if (settledTx.payment.status === "LUNAS") {
     processedSet.add(params.incomingKey);
     store.processedKeys.set(params.tx.id, processedSet);
+    const veh = store.vehicles.get(settledTx.vehicleId);
+    if (veh) {
+      store.vehicles.set(veh.id, {
+        ...veh,
+        stnkExpiry: settledTx.stnkExpiry,
+        updatedAt: settledTx.updatedAt,
+      });
+    }
   }
 
   await writeWebhookLog({
@@ -1399,6 +1479,37 @@ export async function verifyDsByAdminServer(params: {
   return saveTxRaw(updated);
 }
 
+export async function deleteTransactionByAdminServer(params: {
+  transactionId: string;
+  staff: VerifiedRequestUser;
+  confirmText: string;
+  reason?: string;
+}): Promise<{ deletedId: string; plate: string }> {
+  if (!isStaffRole(params.staff.role)) throw new Error("FORBIDDEN");
+  const tx = await getTxRaw(params.transactionId);
+  if (!tx) throw new Error("NOT_FOUND");
+  if (tx.payment.status === "LUNAS" || tx.submissionStatus === "SELESAI") {
+    throw new Error("Pengajuan yang sudah LUNAS atau SELESAI tidak dapat dihapus.");
+  }
+
+  const normalizedConfirm = params.confirmText.trim().toUpperCase().replace(/\s+/g, "");
+  const normalizedPlate = tx.plate.trim().toUpperCase().replace(/\s+/g, "");
+  if (normalizedConfirm !== "HAPUS" && normalizedConfirm !== normalizedPlate) {
+    throw new Error(
+      `Verifikasi penghapusan gagal. Ketik "HAPUS" atau "${tx.plate}" untuk mengonfirmasi.`
+    );
+  }
+
+  const db = getAdminDb();
+  const store = getMemoryStore();
+  if (db) {
+    await db.collection("transactions").doc(tx.id).delete();
+  } else {
+    store.transactions.delete(tx.id);
+  }
+  return { deletedId: tx.id, plate: tx.plate };
+}
+
 export async function updateDeliveryByAdminServer(params: {
   transactionId: string;
   staff: VerifiedRequestUser;
@@ -1423,9 +1534,10 @@ export async function updateDeliveryByAdminServer(params: {
   const updated: Transaction = {
     ...tx,
     submissionStatus: arrived ? "SELESAI" : "LUNAS",
-    delivery: {
+      delivery: {
       ...tx.delivery,
       status: params.status,
+      arrivedAt: arrived ? tx.delivery.arrivedAt || now : undefined,
       resi: params.resi?.trim() || tx.delivery.resi,
       courierNote: params.courierNote?.trim() || tx.delivery.courierNote,
       slaBreached: Boolean(params.slaBreached),
@@ -1687,6 +1799,7 @@ export async function updateUserProfileServer(params: {
   requester: VerifiedRequestUser;
   name?: string;
   nik?: string;
+  kkNumber?: string;
   email?: string;
   phone?: string;
   address?: UserAddress;
@@ -1725,6 +1838,7 @@ export async function updateUserProfileServer(params: {
   }
 
   const nextNikMasked = params.nik ? maskNik(params.nik) : undefined;
+  const nextKkMasked = params.kkNumber ? maskNik(params.kkNumber) : undefined;
 
   if (db) {
     const userRef = db.collection("users").doc(params.requester.uid);
@@ -1737,6 +1851,7 @@ export async function updateUserProfileServer(params: {
       email: params.email?.trim() || existing.email || params.requester.email || "",
       phone: params.phone?.trim() ?? existing.phone ?? "",
       nikMasked: nextNikMasked || existing.nikMasked || "Belum diisi",
+      kkNumberMasked: nextKkMasked || existing.kkNumberMasked,
       address: params.address ? cleanObj(params.address) : existing.address,
       role: existing.role || params.requester.role || "warga",
       profileCompleted: Boolean(
@@ -1758,6 +1873,7 @@ export async function updateUserProfileServer(params: {
     email: params.email?.trim() || prev?.email || params.requester.email || "",
     phone: params.phone?.trim() ?? prev?.phone ?? "",
     nikMasked: nextNikMasked || prev?.nikMasked || "Belum diisi",
+    kkNumberMasked: nextKkMasked || prev?.kkNumberMasked,
     address: params.address ? cleanObj(params.address) : prev?.address,
     role: prev?.role || params.requester.role || "warga",
     profileCompleted: true,
@@ -1988,17 +2104,38 @@ export async function lookupVehicleAndTaxServer(params: {
     );
   }
 
-  const matchedTx = txs.find(
-    (t) =>
-      normalizePlateCompact(t.plate) === targetPlate &&
-      (t.ds?.chassisLast5 || "").toUpperCase() === targetChassis
-  );
-
   const matchedVehicle = vehicles.find(
     (v) =>
       normalizePlateCompact(v.plate) === targetPlate &&
       (v.chassisLast5 || "").toUpperCase() === targetChassis
   );
+
+  const matchedTxRaw =
+    txs.find(
+      (t) =>
+        normalizePlateCompact(t.plate) === targetPlate &&
+        (t.ds?.chassisLast5 || "").toUpperCase() === targetChassis
+    ) ||
+    (matchedVehicle
+      ? txs.find(
+          (t) =>
+            normalizePlateCompact(t.plate) === targetPlate &&
+            !/^[A-Za-z0-9]{5}$/.test((t.ds?.chassisLast5 || "").trim())
+        )
+      : undefined);
+
+  const matchedTx =
+    matchedTxRaw &&
+    matchedVehicle &&
+    !/^[A-Za-z0-9]{5}$/.test((matchedTxRaw.ds?.chassisLast5 || "").trim())
+      ? {
+          ...matchedTxRaw,
+          ds: {
+            ...matchedTxRaw.ds,
+            chassisLast5: matchedVehicle.chassisLast5,
+          },
+        }
+      : matchedTxRaw;
 
   if (!matchedTx && !matchedVehicle) {
     return { found: false };
@@ -2030,40 +2167,113 @@ export async function listUserVehiclesServer(ownerUid: string): Promise<Vehicle[
 }
 
 export async function saveVehicleServer(params: {
+  vehicleId?: string;
   ownerUid: string;
   ownerName?: string;
   ownershipType?: "SENDIRI" | "KELUARGA_KK";
+  ownerNik?: string;
+  kkNumber?: string;
   plate: string;
   chassisLast5: string;
   bpkbNumber?: string;
   brand: string;
   vehicleType: VehicleType;
   year: number;
-  stnkExpiry: string;
+  stnkExpiry?: string;
   samsatRegion: string;
 }): Promise<Vehicle> {
   const now = new Date().toISOString();
   const normalizedPlate = params.plate.trim().toUpperCase().replace(/\s+/g, " ");
   const compactPlate = normalizedPlate.replace(/\s+/g, "").toLowerCase();
   const vehicleId = `veh-${params.ownerUid.slice(0, 6)}-${compactPlate}`;
+  const sourceVehicleId = params.vehicleId?.trim() || vehicleId;
   const db = getAdminDb();
   const store = getMemoryStore();
 
   let existingCreatedAt = now;
   let existingStatus: Vehicle["verificationStatus"] = "MENUNGGU_VERIFIKASI";
+  let existingStnkExpiry: string | undefined;
+  let existingOwnerNikMasked: string | undefined;
+  let existingKkNumberMasked: string | undefined;
+  let profileKkNumberMasked: string | undefined;
 
   if (db) {
-    const snap = await db.collection("vehicles").doc(vehicleId).get();
-    if (snap.exists) {
-      const prev = snap.data() as Partial<Vehicle>;
+    const [sourceSnap, targetSnap, userSnap] = await Promise.all([
+      db.collection("vehicles").doc(sourceVehicleId).get(),
+      sourceVehicleId !== vehicleId
+        ? db.collection("vehicles").doc(vehicleId).get()
+        : Promise.resolve(null),
+      db.collection("users").doc(params.ownerUid).get(),
+    ]);
+    if (sourceSnap.exists) {
+      const prev = sourceSnap.data() as Partial<Vehicle>;
+      if (prev.ownerUid && prev.ownerUid !== params.ownerUid) {
+        throw new Error("FORBIDDEN");
+      }
       existingCreatedAt = prev.createdAt || now;
       existingStatus = prev.verificationStatus || "MENUNGGU_VERIFIKASI";
+      existingStnkExpiry = prev.stnkExpiry;
+      existingOwnerNikMasked = prev.ownerNikMasked;
+      existingKkNumberMasked = prev.kkNumberMasked;
+    } else if (targetSnap && targetSnap.exists) {
+      const prev = targetSnap.data() as Partial<Vehicle>;
+      existingCreatedAt = prev.createdAt || now;
+      existingStatus = prev.verificationStatus || "MENUNGGU_VERIFIKASI";
+      existingStnkExpiry = prev.stnkExpiry;
+      existingOwnerNikMasked = prev.ownerNikMasked;
+      existingKkNumberMasked = prev.kkNumberMasked;
+    }
+    if (userSnap.exists) {
+      profileKkNumberMasked = (userSnap.data() as Partial<SignalUser>).kkNumberMasked;
     }
   } else {
-    const prev = store.vehicles.get(vehicleId);
+    const prev = store.vehicles.get(sourceVehicleId) || store.vehicles.get(vehicleId);
     if (prev) {
+      if (prev.ownerUid !== params.ownerUid) {
+        throw new Error("FORBIDDEN");
+      }
       existingCreatedAt = prev.createdAt || now;
       existingStatus = prev.verificationStatus || "MENUNGGU_VERIFIKASI";
+      existingStnkExpiry = prev.stnkExpiry;
+      existingOwnerNikMasked = prev.ownerNikMasked;
+      existingKkNumberMasked = prev.kkNumberMasked;
+    }
+    profileKkNumberMasked = store.users.get(params.ownerUid)?.kkNumberMasked;
+  }
+
+  const ownerNikMasked =
+    params.ownershipType === "KELUARGA_KK"
+      ? params.ownerNik && /^\d{16}$/.test(params.ownerNik.trim())
+        ? maskNik(params.ownerNik)
+        : existingOwnerNikMasked
+      : undefined;
+
+  const providedKkMasked =
+    params.kkNumber && /^\d{16}$/.test(params.kkNumber.trim())
+      ? maskNik(params.kkNumber)
+      : undefined;
+
+  const kkNumberMasked =
+    params.ownershipType === "KELUARGA_KK"
+      ? providedKkMasked || profileKkNumberMasked || existingKkNumberMasked
+      : undefined;
+
+  // Simpan Nomor KK ke Profil jika baru diisi agar pengisian berikutnya otomatis terisi
+  if (providedKkMasked) {
+    if (db) {
+      await db
+        .collection("users")
+        .doc(params.ownerUid)
+        .set({ kkNumberMasked: providedKkMasked, updatedAt: now }, { merge: true });
+    } else {
+      const prevUser = store.users.get(params.ownerUid);
+      if (prevUser) {
+        store.users.set(params.ownerUid, {
+          ...prevUser,
+          kkNumberMasked: providedKkMasked,
+          updatedAt: now,
+        });
+      }
     }
   }
 
@@ -2072,23 +2282,114 @@ export async function saveVehicleServer(params: {
     ownerUid: params.ownerUid,
     ownerName: params.ownerName?.trim() || undefined,
     ownershipType: params.ownershipType || "SENDIRI",
+    ownerNikMasked,
+    kkNumberMasked,
     plate: normalizedPlate,
     chassisLast5: params.chassisLast5.trim().toUpperCase(),
     bpkbNumber: params.bpkbNumber?.trim().toUpperCase() || undefined,
     brand: params.brand.trim(),
     vehicleType: params.vehicleType,
     year: params.year,
-    stnkExpiry: params.stnkExpiry,
+    stnkExpiry: params.stnkExpiry?.trim() || existingStnkExpiry || now,
     samsatRegion: params.samsatRegion,
     verificationStatus: existingStatus,
     createdAt: existingCreatedAt,
     updatedAt: now,
   });
 
+  const targetPlateCompact = normalizePlateCompact(normalizedPlate);
   if (db) {
     await db.collection("vehicles").doc(vehicle.id).set(vehicle, { merge: true });
+    if (params.vehicleId && params.vehicleId !== vehicle.id) {
+      await db.collection("vehicles").doc(params.vehicleId).delete();
+    }
+    const txSnap = await db
+      .collection("transactions")
+      .where("ownerUid", "==", params.ownerUid)
+      .get();
+    for (const txDoc of txSnap.docs) {
+      const tx = txDoc.data() as Partial<Transaction>;
+      const matches =
+        tx.vehicleId === vehicle.id ||
+        (params.vehicleId && tx.vehicleId === params.vehicleId) ||
+        (tx.plate && normalizePlateCompact(tx.plate) === targetPlateCompact);
+      if (!matches) continue;
+      const missingChassis = !/^[A-Za-z0-9]{5}$/.test((tx.ds?.chassisLast5 || "").trim());
+      if (tx.payment?.status !== "LUNAS") {
+        await txDoc.ref.set(
+          cleanObj({
+            vehicleId: vehicle.id,
+            plate: vehicle.plate,
+            vehicleBrand: `${vehicle.brand} (${vehicle.year})`,
+            ds: {
+              ...tx.ds,
+              chassisLast5: vehicle.chassisLast5,
+              vehicleType: vehicle.vehicleType,
+              year: vehicle.year,
+              samsatRegion: vehicle.samsatRegion,
+              bpkbNumber: vehicle.bpkbNumber ?? tx.ds?.bpkbNumber,
+            },
+            updatedAt: now,
+          }),
+          { merge: true }
+        );
+      } else if (missingChassis || !tx.ds?.samsatRegion || tx.ds.samsatRegion === "-") {
+        await txDoc.ref.set(
+          cleanObj({
+            ds: {
+              ...tx.ds,
+              ...(missingChassis ? { chassisLast5: vehicle.chassisLast5 } : {}),
+              ...(!tx.ds?.samsatRegion || tx.ds.samsatRegion === "-"
+                ? { samsatRegion: vehicle.samsatRegion }
+                : {}),
+            },
+          }),
+          { merge: true }
+        );
+      }
+    }
   } else {
     store.vehicles.set(vehicle.id, vehicle);
+    if (params.vehicleId && params.vehicleId !== vehicle.id) {
+      store.vehicles.delete(params.vehicleId);
+    }
+    for (const [txId, tx] of store.transactions.entries()) {
+      const matches =
+        tx.ownerUid === params.ownerUid &&
+        (tx.vehicleId === vehicle.id ||
+          (params.vehicleId && tx.vehicleId === params.vehicleId) ||
+          normalizePlateCompact(tx.plate) === targetPlateCompact);
+      if (!matches) continue;
+      const missingChassis = !/^[A-Za-z0-9]{5}$/.test((tx.ds?.chassisLast5 || "").trim());
+      if (tx.payment.status !== "LUNAS") {
+        store.transactions.set(txId, {
+          ...tx,
+          vehicleId: vehicle.id,
+          plate: vehicle.plate,
+          vehicleBrand: `${vehicle.brand} (${vehicle.year})`,
+          ds: {
+            ...tx.ds,
+            chassisLast5: vehicle.chassisLast5,
+            vehicleType: vehicle.vehicleType,
+            year: vehicle.year,
+            samsatRegion: vehicle.samsatRegion,
+            bpkbNumber: vehicle.bpkbNumber ?? tx.ds.bpkbNumber,
+          },
+          updatedAt: now,
+        });
+      } else if (missingChassis || !tx.ds?.samsatRegion || tx.ds.samsatRegion === "-") {
+        store.transactions.set(txId, {
+          ...tx,
+          ds: {
+            ...tx.ds,
+            ...(missingChassis ? { chassisLast5: vehicle.chassisLast5 } : {}),
+            ...(!tx.ds?.samsatRegion || tx.ds.samsatRegion === "-"
+              ? { samsatRegion: vehicle.samsatRegion }
+              : {}),
+          },
+        });
+      }
+    }
   }
 
   return vehicle;
@@ -2097,22 +2398,73 @@ export async function saveVehicleServer(params: {
 export async function deleteVehicleServer(params: {
   vehicleId: string;
   ownerUid: string;
-}): Promise<void> {
+}): Promise<{ deletedTransactions: number }> {
   const db = getAdminDb();
   const store = getMemoryStore();
+
   if (db) {
     const ref = db.collection("vehicles").doc(params.vehicleId);
     const snap = await ref.get();
-    if (!snap.exists) return;
-    if ((snap.data() as Vehicle).ownerUid !== params.ownerUid) {
-      throw new Error("FORBIDDEN");
+    let targetCompact = "";
+    if (snap.exists) {
+      const veh = snap.data() as Vehicle;
+      if (veh.ownerUid !== params.ownerUid) {
+        throw new Error("FORBIDDEN");
+      }
+      targetCompact = normalizePlateCompact(veh.plate);
     }
-    await ref.delete();
-    return;
+
+    const txSnap = await db
+      .collection("transactions")
+      .where("ownerUid", "==", params.ownerUid)
+      .get();
+
+    const matchingTxs = txSnap.docs.filter((doc) => {
+      const tx = doc.data() as Partial<Transaction>;
+      return (
+        tx.vehicleId === params.vehicleId ||
+        (targetCompact && tx.plate ? normalizePlateCompact(tx.plate) === targetCompact : false)
+      );
+    });
+
+    for (const txDoc of matchingTxs) {
+      const logsSnap = await db
+        .collection("webhookLogs")
+        .where("transactionId", "==", txDoc.id)
+        .get();
+      await Promise.all(logsSnap.docs.map((l) => l.ref.delete()));
+      await txDoc.ref.delete();
+    }
+
+    if (snap.exists) {
+      await ref.delete();
+    }
+    return { deletedTransactions: matchingTxs.length };
   }
+
   const existing = store.vehicles.get(params.vehicleId);
   if (existing && existing.ownerUid !== params.ownerUid) {
     throw new Error("FORBIDDEN");
   }
+
+  let deletedTransactions = 0;
+  const targetCompact = existing ? normalizePlateCompact(existing.plate) : "";
+  const deletedTxIds = new Set<string>();
+  for (const [txId, tx] of store.transactions.entries()) {
+    if (
+      tx.ownerUid === params.ownerUid &&
+      (tx.vehicleId === params.vehicleId ||
+        (targetCompact && normalizePlateCompact(tx.plate) === targetCompact))
+    ) {
+      store.transactions.delete(txId);
+      deletedTxIds.add(txId);
+      deletedTransactions += 1;
+    }
+  }
+  if (deletedTxIds.size > 0) {
+    store.webhookLogs = store.webhookLogs.filter((l) => !deletedTxIds.has(l.transactionId));
+  }
+
   store.vehicles.delete(params.vehicleId);
+  return { deletedTransactions };
 }

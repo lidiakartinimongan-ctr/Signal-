@@ -1,20 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
+  Bell,
   CheckCircle2,
   ClipboardCheck,
-  FileText,
   MessageSquareMore,
-  Pencil,
+  PackageCheck,
   QrCode,
   RefreshCw,
-  Send,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
+  Trash2,
   Truck,
   XCircle,
 } from "lucide-react";
@@ -28,11 +27,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { DELIVERY_STEPS } from "@/lib/constants";
 import { getAuthToken } from "@/lib/firebase/auth";
 import {
-  notifyLocalChatUpdate,
   notifyLocalTransactionUpdate,
   subscribeAdminLiveChats,
 } from "@/lib/firebase/firestore";
-import { formatRupiah } from "@/lib/utils/formatRupiah";
+import { formatRupiah, formatThousands, parseDigits } from "@/lib/utils/formatRupiah";
 import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils/cn";
 import type { LiveChatThread } from "@/types/chat";
@@ -52,90 +50,43 @@ interface AdminOverviewData {
   webhookLogs: WebhookLog[];
 }
 
-const DS_STATUS_TEXT: Record<string, string> = {
-  MENUNGGU_VERIFIKASI_ADMIN: "Menunggu Verifikasi Petugas",
-  TERVERIFIKASI_SIAP_BAYAR: "Sudah Terverifikasi & Siap Bayar",
-  PERLU_REVISI: "Perlu Revisi Data",
-  DITOLAK: "Ditolak",
-};
-
-const DELIVERY_STATUS_TEXT: Record<string, string> = {
-  DIPROSES: "Sedang Diproses",
-  DIKIRIM: "Dalam Pengiriman",
-  SIAP_DIAMBIL: "Siap Diambil di Samsat",
-  SELESAI: "Selesai / Diterima",
-};
-
-function buildAdminReplyTemplates(ownerName: string, latestTx?: Transaction) {
-  const name = ownerName || "Warga";
-
-  const statusReply = latestTx
-    ? latestTx.payment.status === "LUNAS"
-      ? `Halo ${name}, pengajuan DS kendaraan ${latestTx.plate} sudah diverifikasi dan pembayaran telah LUNAS. Silakan unduh e-TBPKP Anda atau pantau pengesahan di menu Lacak.`
-      : `Halo ${name}, status pengajuan DS kendaraan ${latestTx.plate} saat ini: ${
-          DS_STATUS_TEXT[latestTx.submissionStatus] || latestTx.submissionStatus
-        }.${
-          latestTx.ds?.revisionReason
-            ? ` Catatan revisi: ${latestTx.ds.revisionReason}.`
-            : " Silakan cek detailnya di menu Transaksi atau lanjutkan pembayaran di menu Bayar."
-        }`
-    : `Halo ${name}, saat ini pengajuan Data DS Anda belum masuk atau sedang dalam proses pemeriksaan petugas. Pastikan formulir Data DS dan data kendaraan sudah dikirim dengan lengkap.`;
-
-  const midtransReply = latestTx
-    ? latestTx.payment.status === "LUNAS"
-      ? `Halo ${name}, pembayaran pajak kendaraan ${latestTx.plate} melalui Midtrans sudah tercatat LUNAS. Dokumen e-TBPKP sudah tersedia di aplikasi.`
-      : `Halo ${name}, untuk pembayaran pajak ${latestTx.plate} via Midtrans, silakan buka menu Bayar lalu pilih metode QRIS atau Virtual Account (VA) sebelum batas waktu berakhir. Jika saldo sudah terpotong, silakan tunggu 1–2 menit lalu muat ulang halaman.`
-    : `Halo ${name}, untuk pembayaran melalui Midtrans silakan selesaikan pengajuan Data DS terlebih dahulu. Setelah terverifikasi, masuk ke menu Bayar dan pilih QRIS atau Virtual Account sebelum kedaluwarsa.`;
-
-  const resiReply =
-    latestTx?.delivery?.resi
-      ? `Halo ${name}, nomor resi pengiriman TBPKP fisik kendaraan ${latestTx.plate} adalah ${latestTx.delivery.resi} (status: ${
-          DELIVERY_STATUS_TEXT[latestTx.delivery.status] || latestTx.delivery.status
-        }). Anda dapat memantaunya secara berkala di menu Lacak.`
-      : latestTx?.delivery?.option === "AMBIL_SAMSAT"
-      ? `Halo ${name}, untuk kendaraan ${latestTx.plate} Anda memilih opsi Ambil di Samsat sehingga tidak menggunakan nomor resi kurir. Silakan tunjukkan e-TBPKP / QR pengesahan di loket Samsat.`
-      : `Halo ${name}, pengiriman TBPKP fisik Anda saat ini masih disiapkan oleh petugas dan nomor resi akan segera diperbarui. Silakan pantau secara berkala melalui menu Lacak.`;
-
-  return [
-    {
-      id: "tpl-ds",
-      label: "Jawaban Status DS",
-      text: statusReply,
-    },
-    {
-      id: "tpl-midtrans",
-      label: "Jawaban Bantuan Midtrans",
-      text: midtransReply,
-    },
-    {
-      id: "tpl-resi",
-      label: "Jawaban Nomor Resi TBPKP",
-      text: resiReply,
-    },
-  ];
-}
-
 type AdminTab = "VERIFIKASI" | "PENGIRIMAN" | "LIVE_CHAT" | "AUDIT";
 
 export default function AdminPage() {
+  const router = useRouter();
   const { user } = useAuth();
   const showToast = useAppStore((s) => s.showToast);
+  const addNotification = useAppStore((s) => s.addNotification);
 
   const [tab, setTab] = useState<AdminTab>("VERIFIKASI");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab")?.toUpperCase();
+    if (t === "VERIFIKASI" || t === "PENGIRIMAN" || t === "LIVE_CHAT" || t === "AUDIT") {
+      setTab(t);
+    }
+  }, []);
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [approvedIds, setApprovedIds] = useState<Record<string, boolean>>({});
+  const notifiedLunasKeysRef = useRef<Set<string>>(new Set());
+  const hasLoadedOnceRef = useRef(false);
+
+  // Verification modal state for deleting non-essential DS submissions
+  const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteVerifiedCheck, setDeleteVerifiedCheck] = useState(false);
+  const [deletingTx, setDeletingTx] = useState(false);
 
   // Staff online presence
   const [isOnline, setIsOnline] = useState(true);
 
   // Realtime Live Chats
   const [liveChats, setLiveChats] = useState<LiveChatThread[]>([]);
-  const [activeChatUid, setActiveChatUid] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState("");
-  const [sendingChat, setSendingChat] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   // Per-transaction editable state for DS verification
   const [taxEdits, setTaxEdits] = useState<
@@ -209,17 +160,9 @@ export default function AdminPage() {
     });
   }, [isStaff]);
 
-  const activeChat = liveChats.find((c) => c.uid === activeChatUid) || null;
-
-  useEffect(() => {
-    if (activeChat) {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [activeChat]);
-
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (silent = false) => {
     if (!isStaff) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const token = await getAuthToken();
       const res = await fetch("/api/admin/sla", {
@@ -230,6 +173,28 @@ export default function AdminPage() {
       const json = (await res.json()) as AdminOverviewData;
       setData(json);
       setError(null);
+
+      // Notifikasi otomatis ke Admin ketika ada pembayaran LUNAS yang siap diproses ke Dicetak & Dikemas
+      const readyToPack = json.transactions.filter(
+        (tx) => tx.payment.status === "LUNAS" && tx.delivery.status === "DIPROSES"
+      );
+      readyToPack.forEach((tx) => {
+        const key = `${tx.id}:${tx.payment.paidAt || tx.updatedAt}`;
+        if (!notifiedLunasKeysRef.current.has(key)) {
+          notifiedLunasKeysRef.current.add(key);
+          addNotification(
+            "Pembayaran Pajak Lunas",
+            `${tx.plate} (${tx.ownerName}) telah LUNAS. Lanjutkan ke Dicetak & Dikemas.`
+          );
+          if (hasLoadedOnceRef.current) {
+            showToast(
+              "info",
+              `Pembayaran LUNAS baru: ${tx.plate} siap dilanjutkan ke Dicetak & Dikemas!`
+            );
+          }
+        }
+      });
+      hasLoadedOnceRef.current = true;
 
       setTaxEdits((prev) => {
         const next = { ...prev };
@@ -262,85 +227,26 @@ export default function AdminPage() {
         return next;
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memuat dashboard Admin");
+      if (!silent) {
+        setError(e instanceof Error ? e.message : "Gagal memuat dashboard Admin");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [isStaff]);
+  }, [isStaff, addNotification, showToast]);
 
   useEffect(() => {
     void loadOverview();
-  }, [loadOverview]);
+    if (!isStaff) return;
+    const pollTimer = setInterval(() => {
+      void loadOverview(true);
+    }, 15_000);
+    return () => clearInterval(pollTimer);
+  }, [loadOverview, isStaff]);
 
-  const handleOpenChat = async (uid: string) => {
-    setActiveChatUid(uid);
-    const target = liveChats.find((c) => c.uid === uid);
-    if (target?.unreadByAdmin) {
-      try {
-        const token = await getAuthToken();
-        await fetch("/api/chat", {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ targetUid: uid }),
-        });
-        notifyLocalChatUpdate();
-      } catch {
-        // ignore
-      }
-    }
+  const handleOpenChat = (uid: string) => {
+    router.push(`/admin/chat?uid=${encodeURIComponent(uid)}`);
   };
-
-  const sendChatReplyText = async (messageText: string, clearInput = false) => {
-    const trimmed = messageText.trim();
-    if (!activeChat || !trimmed || sendingChat) return;
-    setSendingChat(true);
-    try {
-      const token = await getAuthToken();
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          targetUid: activeChat.uid,
-          message: trimmed,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Gagal membalas chat");
-      if (json.chat) {
-        const updated = json.chat as LiveChatThread;
-        setLiveChats((prev) =>
-          prev.map((c) => (c.uid === updated.uid ? updated : c))
-        );
-      }
-      if (clearInput) setChatInput("");
-      notifyLocalChatUpdate();
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Gagal mengirim balasan.");
-    } finally {
-      setSendingChat(false);
-    }
-  };
-
-  const handleSendChatReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await sendChatReplyText(chatInput, true);
-  };
-
-  const activeUserLatestTx = useMemo(() => {
-    if (!activeChat || !data?.transactions) return undefined;
-    return data.transactions.find((tx) => tx.ownerUid === activeChat.uid);
-  }, [activeChat, data?.transactions]);
-
-  const adminReplyTemplates = useMemo(() => {
-    if (!activeChat) return [];
-    return buildAdminReplyTemplates(activeChat.ownerName, activeUserLatestTx);
-  }, [activeChat, activeUserLatestTx]);
 
   const handleVerifyDs = async (txId: string, decision: "APPROVE" | "REVISION") => {
     const edit = taxEdits[txId];
@@ -349,6 +255,9 @@ export default function AdminPage() {
       return;
     }
 
+    if (decision === "APPROVE") {
+      setApprovedIds((prev) => ({ ...prev, [txId]: true }));
+    }
     setBusyId(txId);
     try {
       const token = await getAuthToken();
@@ -361,9 +270,9 @@ export default function AdminPage() {
         body: JSON.stringify({
           transactionId: txId,
           decision,
-          pkb: edit ? Number(edit.pkb) : undefined,
-          opsen: edit ? Number(edit.opsen) : undefined,
-          swdkllj: edit ? Number(edit.swdkllj) : undefined,
+          pkb: edit ? parseDigits(edit.pkb) : undefined,
+          opsen: edit ? parseDigits(edit.opsen) : undefined,
+          swdkllj: edit ? parseDigits(edit.swdkllj) : undefined,
           adminNote: edit?.note,
           revisionReason: edit?.revision,
         }),
@@ -371,8 +280,15 @@ export default function AdminPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Gagal memproses verifikasi DS");
 
+      if (decision === "REVISION") {
+        setApprovedIds((prev) => {
+          const copy = { ...prev };
+          delete copy[txId];
+          return copy;
+        });
+      }
       notifyLocalTransactionUpdate();
-      await loadOverview();
+      await loadOverview(true);
       showToast(
         "success",
         decision === "APPROVE"
@@ -380,15 +296,61 @@ export default function AdminPage() {
           : "Permintaan revisi dikirim ke wajib pajak."
       );
     } catch (err) {
+      if (decision === "APPROVE") {
+        setApprovedIds((prev) => {
+          const copy = { ...prev };
+          delete copy[txId];
+          return copy;
+        });
+      }
       showToast("error", err instanceof Error ? err.message : "Gagal verifikasi DS.");
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleUpdateDelivery = async (txId: string) => {
+  const handleOpenDeleteModal = (tx: Transaction) => {
+    setDeleteTarget(tx);
+    setDeleteConfirmText("");
+    setDeleteReason("");
+    setDeleteVerifiedCheck(false);
+  };
+
+  const handleConfirmDeleteTx = async () => {
+    if (!deleteTarget || !deleteVerifiedCheck) return;
+    setDeletingTx(true);
+    try {
+      const token = await getAuthToken();
+      const res = await fetch("/api/admin/delete-ds", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          transactionId: deleteTarget.id,
+          confirmText: deleteConfirmText.trim(),
+          reason: deleteReason.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus pengajuan");
+
+      notifyLocalTransactionUpdate();
+      await loadOverview(true);
+      showToast("success", `Pengajuan ${deleteTarget.plate} berhasil dihapus.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Gagal menghapus pengajuan.");
+    } finally {
+      setDeletingTx(false);
+    }
+  };
+
+  const handleUpdateDelivery = async (txId: string, overrideStatus?: DeliveryStatus) => {
     const edit = deliveryEdits[txId];
     if (!edit) return;
+    const targetStatus = overrideStatus ?? edit.status;
     setBusyId(txId);
     try {
       const token = await getAuthToken();
@@ -400,7 +362,7 @@ export default function AdminPage() {
         },
         body: JSON.stringify({
           transactionId: txId,
-          status: edit.status,
+          status: targetStatus,
           resi: edit.resi,
           courierNote: edit.note,
           slaBreached: edit.slaBreached,
@@ -410,9 +372,15 @@ export default function AdminPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Gagal memperbarui pengiriman");
 
+      if (overrideStatus) {
+        setDeliveryEdits((p) => ({
+          ...p,
+          [txId]: { ...edit, status: overrideStatus },
+        }));
+      }
       notifyLocalTransactionUpdate();
-      await loadOverview();
-      showToast("success", `Status pengiriman diperbarui ke ${edit.status}.`);
+      await loadOverview(true);
+      showToast("success", `Status pengiriman diperbarui ke ${targetStatus.replace(/_/g, " ")}.`);
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Gagal update pengiriman.");
     } finally {
@@ -440,6 +408,10 @@ export default function AdminPage() {
 
   const paidDeliveriesList =
     data?.transactions.filter((t) => t.payment.status === "LUNAS") || [];
+
+  const newlyPaidToPack = paidDeliveriesList.filter(
+    (t) => t.delivery.status === "DIPROSES"
+  );
 
   const unreadChatsCount = liveChats.filter((c) => c.unreadByAdmin).length;
 
@@ -547,12 +519,48 @@ export default function AdminPage() {
               </Card>
             </div>
 
+            {/* Notifikasi Pembayaran Lunas Siap Dicetak & Dikemas */}
+            {newlyPaidToPack.length > 0 && (
+              <Card className="border-2 border-signal-success-600 bg-signal-success-100/75 p-3 space-y-2 overflow-hidden">
+                <div className="flex items-start gap-2 text-signal-success-600">
+                  <Bell className="h-4 w-4 shrink-0 mt-0.5 animate-bounce" />
+                  <div className="min-w-0 flex-1 text-[12px]">
+                    <p className="font-extrabold text-signal-ink">
+                      Notifikasi Pembayaran Lunas ({newlyPaidToPack.length})
+                    </p>
+                    <p className="text-signal-inkSoft mt-0.5 break-words">
+                      {newlyPaidToPack.map((t) => `${t.plate} (${t.ownerName})`).join(", ")} telah
+                      membayar pajak hingga LUNAS dan siap dilanjutkan ke tahap{" "}
+                      <strong>Dicetak &amp; Dikemas</strong>.
+                    </p>
+                  </div>
+                </div>
+                {tab !== "PENGIRIMAN" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    fullWidth
+                    onClick={() => setTab("PENGIRIMAN")}
+                  >
+                    <PackageCheck className="h-4 w-4 inline mr-1.5" />
+                    Lanjutkan ke Dicetak &amp; Dikemas
+                  </Button>
+                )}
+              </Card>
+            )}
+
             {/* Navigasi Tab Admin */}
             <div className="grid grid-cols-4 gap-1.5 rounded-card bg-white p-1.5 border border-signal-line shadow-card">
               {(
                 [
                   { id: "VERIFIKASI", label: "Verifikasi", icon: ClipboardCheck },
-                  { id: "PENGIRIMAN", label: "Kirim", icon: Truck },
+                  {
+                    id: "PENGIRIMAN",
+                    label: "Kirim",
+                    icon: Truck,
+                    badge: newlyPaidToPack.length,
+                  },
                   {
                     id: "LIVE_CHAT",
                     label: "Live Chat",
@@ -605,22 +613,28 @@ export default function AdminPage() {
                       note: "",
                       revision: "",
                     };
+                    const isAlreadyApproved =
+                      tx.submissionStatus === "SIAP_BAYAR" ||
+                      tx.payment.status === "LUNAS" ||
+                      tx.submissionStatus === "SELESAI" ||
+                      Boolean(approvedIds[tx.id]);
                     return (
-                      <Card key={tx.id} className="space-y-3">
+                      <Card key={tx.id} className="space-y-3 overflow-hidden">
                         <div className="flex items-start justify-between gap-2">
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <span className="plate text-[15px]">{tx.plate}</span>
-                            <p className="mt-1.5 text-[13px] font-bold text-signal-ink">
+                            <p className="mt-1.5 text-[13px] font-bold text-signal-ink break-words">
                               {tx.ownerName} • {tx.vehicleBrand}
                             </p>
-                            <p className="font-mono text-[11px] text-signal-inkSoft">
+                            <p className="font-mono text-[11px] text-signal-inkSoft break-all">
                               NIK: {tx.ds?.nikMasked || "-"} • Rangka: ...{tx.ds?.chassisLast5 || "-"}
                             </p>
-                            <p className="text-[11px] text-signal-inkSoft">
+                            <p className="text-[11px] text-signal-inkSoft break-words">
                               {tx.ds?.samsatRegion || "-"} • Kurir: {tx.delivery?.option || "-"}
                             </p>
                           </div>
                           <StatusBadge
+                            className="shrink-0"
                             variant={
                               tx.submissionStatus === "PERLU_REVISI"
                                 ? "PERLU_REVISI"
@@ -631,7 +645,7 @@ export default function AdminPage() {
                           />
                         </div>
 
-                        <div className="rounded-xl bg-signal-bg p-2.5 text-[11px] text-signal-inkSoft space-y-0.5">
+                        <div className="rounded-xl bg-signal-bg p-2.5 text-[11px] text-signal-inkSoft space-y-0.5 break-words">
                           <p>
                             <strong>Alamat Kirim:</strong> {tx.delivery?.address || "-"}
                           </p>
@@ -645,54 +659,32 @@ export default function AdminPage() {
                         </div>
 
                         <div className="grid grid-cols-3 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-signal-inkSoft mb-1">
-                              PKB (Rp)
-                            </label>
-                            <input
-                              type="number"
-                              value={edit.pkb}
-                              onChange={(e) =>
-                                setTaxEdits((p) => ({
-                                  ...p,
-                                  [tx.id]: { ...edit, pkb: e.target.value },
-                                }))
-                              }
-                              className="h-9 w-full rounded-lg border border-signal-line px-2 font-mono text-[12px]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-signal-inkSoft mb-1">
-                              Opsen (Rp)
-                            </label>
-                            <input
-                              type="number"
-                              value={edit.opsen}
-                              onChange={(e) =>
-                                setTaxEdits((p) => ({
-                                  ...p,
-                                  [tx.id]: { ...edit, opsen: e.target.value },
-                                }))
-                              }
-                              className="h-9 w-full rounded-lg border border-signal-line px-2 font-mono text-[12px]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-signal-inkSoft mb-1">
-                              SWDKLLJ (Rp)
-                            </label>
-                            <input
-                              type="number"
-                              value={edit.swdkllj}
-                              onChange={(e) =>
-                                setTaxEdits((p) => ({
-                                  ...p,
-                                  [tx.id]: { ...edit, swdkllj: e.target.value },
-                                }))
-                              }
-                              className="h-9 w-full rounded-lg border border-signal-line px-2 font-mono text-[12px]"
-                            />
-                          </div>
+                          {(
+                            [
+                              { key: "pkb", label: "PKB (Rp)" },
+                              { key: "opsen", label: "Opsen (Rp)" },
+                              { key: "swdkllj", label: "SWDKLLJ (Rp)" },
+                            ] as const
+                          ).map((field) => (
+                            <div key={field.key} className="min-w-0">
+                              <label className="block text-[10px] font-bold text-signal-inkSoft mb-1">
+                                {field.label}
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={formatThousands(edit[field.key])}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, "");
+                                  setTaxEdits((p) => ({
+                                    ...p,
+                                    [tx.id]: { ...edit, [field.key]: digits },
+                                  }));
+                                }}
+                                className="h-9 w-full min-w-0 rounded-lg border border-signal-line px-2 font-mono text-[12px]"
+                              />
+                            </div>
+                          ))}
                         </div>
 
                         <input
@@ -711,6 +703,7 @@ export default function AdminPage() {
                         <input
                           type="text"
                           value={edit.revision}
+                          disabled={isAlreadyApproved}
                           onChange={(e) =>
                             setTaxEdits((p) => ({
                               ...p,
@@ -718,7 +711,7 @@ export default function AdminPage() {
                             }))
                           }
                           placeholder="Alasan revisi (wajib diisi jika meminta revisi)..."
-                          className="h-10 w-full rounded-lg border border-red-200 px-3 text-[12px]"
+                          className="h-10 w-full rounded-lg border border-red-200 px-3 text-[12px] disabled:bg-slate-50 disabled:text-signal-inkSoft disabled:cursor-not-allowed"
                         />
 
                         <div className="grid grid-cols-2 gap-2">
@@ -727,22 +720,33 @@ export default function AdminPage() {
                             size="sm"
                             variant="primary"
                             loading={busyId === tx.id}
+                            disabled={isAlreadyApproved || busyId === tx.id}
                             onClick={() => void handleVerifyDs(tx.id, "APPROVE")}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5 inline mr-1" />
-                            Setujui &amp; Tagih
+                            {isAlreadyApproved ? "Sudah Disetujui" : "Setujui & Tagih"}
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="danger"
                             loading={busyId === tx.id}
+                            disabled={isAlreadyApproved || busyId === tx.id}
                             onClick={() => void handleVerifyDs(tx.id, "REVISION")}
                           >
                             <XCircle className="h-3.5 w-3.5 inline mr-1" />
                             Minta Revisi
                           </Button>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDeleteModal(tx)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white py-2 text-[11.5px] font-semibold text-signal-danger-600 hover:bg-signal-danger-100/60 transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hapus Pengajuan Tidak Penting
+                        </button>
                       </Card>
                     );
                   })
@@ -766,19 +770,39 @@ export default function AdminPage() {
                       slaBreached: Boolean(tx.delivery.slaBreached),
                     };
                     return (
-                      <Card key={tx.id} className="space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
+                      <Card key={tx.id} className="space-y-3 overflow-hidden">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
                             <span className="plate text-[15px]">{tx.plate}</span>
-                            <p className="mt-1 text-[13px] font-bold text-signal-ink">
+                            <p className="mt-1 text-[13px] font-bold text-signal-ink break-words">
                               {tx.ownerName} • {formatRupiah(tx.bill.total)}
                             </p>
-                            <p className="text-[11px] text-signal-inkSoft">
+                            <p className="text-[11px] text-signal-inkSoft break-words">
                               {tx.delivery.courier} ({tx.delivery.option}) • {tx.delivery.address}
                             </p>
                           </div>
-                          <StatusBadge variant="LUNAS" />
+                          <StatusBadge variant="LUNAS" className="shrink-0" />
                         </div>
+
+                        {tx.delivery.status === "DIPROSES" && (
+                          <div className="rounded-xl border border-signal-success-600/40 bg-signal-success-100/70 p-2.5 space-y-2">
+                            <p className="text-[11.5px] font-bold text-signal-success-600">
+                              ✓ Pembayaran pajak sudah LUNAS — siap dilanjutkan ke tahap Dicetak
+                              &amp; Dikemas.
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              fullWidth
+                              loading={busyId === tx.id}
+                              onClick={() => void handleUpdateDelivery(tx.id, "DICETAK")}
+                            >
+                              <PackageCheck className="h-4 w-4 inline mr-1.5" />
+                              Proses Sekarang ke Dicetak &amp; Dikemas
+                            </Button>
+                          </div>
+                        )}
 
                         {tx.delivery.userReportStatus === "NOT_RECEIVED" ? (
                           <div className="rounded-xl border-2 border-signal-danger-600 bg-signal-danger-100/80 p-2.5 space-y-2">
@@ -810,10 +834,7 @@ export default function AdminPage() {
                               size="sm"
                               variant="secondary"
                               fullWidth
-                              onClick={() => {
-                                setTab("LIVE_CHAT");
-                                void handleOpenChat(tx.ownerUid);
-                              }}
+                              onClick={() => handleOpenChat(tx.ownerUid)}
                             >
                               <MessageSquareMore className="h-3.5 w-3.5 inline mr-1.5" />
                               Balas Wajib Pajak di Live Chat
@@ -840,7 +861,7 @@ export default function AdminPage() {
                         ) : null}
 
                         <div className="grid grid-cols-2 gap-2">
-                          <div>
+                          <div className="min-w-0">
                             <label className="block text-[11px] font-semibold text-signal-inkSoft mb-1">
                               Tahap Pengiriman
                             </label>
@@ -855,7 +876,7 @@ export default function AdminPage() {
                                   },
                                 }))
                               }
-                              className="h-10 w-full rounded-lg border border-signal-line bg-white px-2 text-[12px]"
+                              className="h-10 w-full min-w-0 rounded-lg border border-signal-line bg-white px-2 text-[12px]"
                             >
                               {DELIVERY_STEPS.map((s) => (
                                 <option key={s.status} value={s.status}>
@@ -864,7 +885,7 @@ export default function AdminPage() {
                               ))}
                             </select>
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <label className="block text-[11px] font-semibold text-signal-inkSoft mb-1">
                               Nomor Resi Resmi
                             </label>
@@ -878,7 +899,7 @@ export default function AdminPage() {
                                 }))
                               }
                               placeholder="RESI-POS-12345"
-                              className="h-10 w-full rounded-lg border border-signal-line px-2.5 font-mono text-[12px]"
+                              className="h-10 w-full min-w-0 rounded-lg border border-signal-line px-2.5 font-mono text-[12px]"
                             />
                           </div>
                         </div>
@@ -896,7 +917,7 @@ export default function AdminPage() {
                           className="h-10 w-full rounded-lg border border-signal-line px-3 text-[12px]"
                         />
 
-                        <label className="flex items-center gap-2 text-[12px] text-signal-inkSoft cursor-pointer">
+                        <label className="flex items-start gap-2 text-[12px] text-signal-inkSoft cursor-pointer">
                           <input
                             type="checkbox"
                             checked={edit.slaBreached}
@@ -906,8 +927,11 @@ export default function AdminPage() {
                                 [tx.id]: { ...edit, slaBreached: e.target.checked },
                               }))
                             }
+                            className="mt-0.5 shrink-0"
                           />
-                          Tandai keterlambatan handover &gt;24 jam (e-TBPKP tetap aktif)
+                          <span className="min-w-0 flex-1 break-words">
+                            Tandai keterlambatan handover &gt;24 jam (e-TBPKP tetap aktif)
+                          </span>
                         </label>
 
                         <Button
@@ -927,191 +951,68 @@ export default function AdminPage() {
               </div>
             )}
 
-            {/* TAB 3: LIVE CHAT CS REALTIME */}
+            {/* TAB 3: LIVE CHAT CS REALTIME (MEMBUKA HALAMAN CHAT PENUH SEPERTI PANEL PENGGUNA) */}
             {tab === "LIVE_CHAT" && (
               <div className="space-y-3">
-                {!activeChat ? (
-                  liveChats.length === 0 ? (
-                    <Card className="py-6 text-center text-[13px] text-signal-inkSoft">
-                      Belum ada percakapan Customer Service dari wajib pajak.
-                    </Card>
-                  ) : (
-                    liveChats.map((chat) => (
-                      <Card
-                        key={chat.uid}
-                        className={cn(
-                          "cursor-pointer transition-all hover:border-signal-blue-500",
-                          chat.unreadByAdmin && "border-2 border-signal-blue-700 bg-signal-blue-50/40"
-                        )}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenChat(chat.uid)}
-                          className="w-full text-left flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[14px] font-bold text-signal-ink truncate">
-                                {chat.ownerName}
-                              </span>
-                              {chat.unreadByAdmin && (
-                                <span className="rounded-badge bg-signal-danger-600 px-2 py-0.5 text-[9px] font-extrabold text-white">
-                                  PESAN BARU
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[12px] text-signal-inkSoft truncate mt-0.5">
-                              {chat.lastMessageText}
-                            </p>
-                            <p className="font-mono text-[10px] text-signal-inkFaint mt-0.5">
-                              {chat.messages.length} pesan •{" "}
-                              {new Date(chat.lastMessageAt).toLocaleString("id-ID", {
-                                day: "2-digit",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </p>
-                          </div>
-                          <span className="rounded-lg bg-signal-blue-700 px-2.5 py-1.5 text-[11px] font-bold text-white shrink-0">
-                            Balas
-                          </span>
-                        </button>
-                      </Card>
-                    ))
-                  )
+                <div className="flex items-center justify-between px-0.5">
+                  <p className="text-[12px] font-semibold text-signal-inkSoft">
+                    Pilih percakapan untuk membuka tampilan chat layar penuh:
+                  </p>
+                  <Link
+                    href="/admin/chat"
+                    className="text-[11.5px] font-bold text-signal-blue-700 hover:underline shrink-0"
+                  >
+                    Buka Halaman Chat
+                  </Link>
+                </div>
+                {liveChats.length === 0 ? (
+                  <Card className="py-6 text-center text-[13px] text-signal-inkSoft">
+                    Belum ada percakapan Customer Service dari wajib pajak.
+                  </Card>
                 ) : (
-                  <Card className="p-0 overflow-hidden">
-                    <div className="flex items-center justify-between bg-signal-blue-700 px-3 py-2.5 text-white">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => setActiveChatUid(null)}
-                          aria-label="Kembali ke daftar chat"
-                          className="rounded-lg p-1 hover:bg-white/15"
-                        >
-                          <ArrowLeft className="h-4 w-4" />
-                        </button>
-                        <div className="min-w-0">
-                          <p className="text-[14px] font-bold truncate">{activeChat.ownerName}</p>
-                          <p className="text-[10px] text-blue-100 truncate">
-                            {activeChat.ownerEmail || activeChat.uid}
+                  liveChats.map((chat) => (
+                    <Card
+                      key={chat.uid}
+                      className={cn(
+                        "cursor-pointer transition-all hover:border-signal-blue-500 overflow-hidden",
+                        chat.unreadByAdmin && "border-2 border-signal-blue-700 bg-signal-blue-50/40"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenChat(chat.uid)}
+                        className="w-full text-left flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[14px] font-bold text-signal-ink truncate">
+                              {chat.ownerName}
+                            </span>
+                            {chat.unreadByAdmin && (
+                              <span className="rounded-badge bg-signal-danger-600 px-2 py-0.5 text-[9px] font-extrabold text-white shrink-0">
+                                PESAN BARU
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[12px] text-signal-inkSoft truncate mt-0.5">
+                            {chat.lastMessageText}
+                          </p>
+                          <p className="font-mono text-[10px] text-signal-inkFaint mt-0.5">
+                            {chat.messages.length} pesan •{" "}
+                            {new Date(chat.lastMessageAt).toLocaleString("id-ID", {
+                              day: "2-digit",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                           </p>
                         </div>
-                      </div>
-                      <span className="rounded-badge bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                        Realtime
-                      </span>
-                    </div>
-
-                    <div className="h-72 overflow-y-auto bg-white p-3 space-y-2.5">
-                      {activeChat.messages.map((m) => {
-                        const fromStaff = m.senderRole !== "warga";
-                        return (
-                          <div
-                            key={m.id}
-                            className={cn(
-                              "flex flex-col max-w-[85%]",
-                              fromStaff ? "ml-auto items-end" : "mr-auto items-start"
-                            )}
-                          >
-                            <span className="text-[10px] font-semibold text-signal-inkSoft mb-0.5">
-                              {m.senderName}
-                            </span>
-                            <div
-                              className={cn(
-                                "rounded-2xl px-3 py-2 text-[12.5px] leading-snug",
-                                fromStaff
-                                  ? "bg-signal-blue-700 text-white rounded-br-sm"
-                                  : "bg-signal-bg text-signal-ink border border-signal-line rounded-bl-sm"
-                              )}
-                            >
-                              {m.attachment?.plate && (
-                                <div className="mb-1 inline-flex items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                                  <FileText className="h-3 w-3" />
-                                  {m.attachment.label || m.attachment.plate}
-                                </div>
-                              )}
-                              <p className="whitespace-pre-wrap">{m.message}</p>
-                            </div>
-                            <span className="font-mono text-[9px] text-signal-inkFaint mt-0.5">
-                              {new Date(m.createdAt).toLocaleTimeString("id-ID", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      <div ref={chatEndRef} />
-                    </div>
-
-                    {/* Template Jawaban Cepat Petugas untuk 3 Pertanyaan Utama */}
-                    <div className="border-t border-signal-line bg-signal-blue-50/60 px-2.5 py-2 space-y-1.5">
-                      <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-signal-blue-900">
-                        <Sparkles className="h-3 w-3 text-signal-gold-500" />
-                        Template Jawaban Cepat
-                      </p>
-                      <div className="space-y-1.5 max-h-36 overflow-y-auto pr-0.5">
-                        {adminReplyTemplates.map((tpl) => (
-                          <div
-                            key={tpl.id}
-                            className="rounded-xl border border-signal-blue-100 bg-white px-2.5 py-2 shadow-xs space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-signal-blue-900">
-                                {tpl.label}
-                              </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={sendingChat}
-                                  onClick={() => setChatInput(tpl.text)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-signal-line bg-signal-bg px-2 py-0.5 text-[10px] font-semibold text-signal-ink hover:border-signal-blue-500"
-                                >
-                                  <Pencil className="h-2.5 w-2.5" />
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={sendingChat}
-                                  onClick={() => void sendChatReplyText(tpl.text)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-signal-blue-700 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-signal-blue-900 disabled:opacity-60"
-                                >
-                                  <Send className="h-2.5 w-2.5" />
-                                  Kirim
-                                </button>
-                              </div>
-                            </div>
-                            <p className="text-[11px] text-signal-inkSoft line-clamp-2 leading-snug">
-                              {tpl.text}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <form
-                      onSubmit={handleSendChatReply}
-                      className="flex items-center gap-2 border-t border-signal-line bg-signal-bg/50 p-2.5"
-                    >
-                      <input
-                        type="text"
-                        value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
-                        placeholder="Ketik balasan langsung ke wajib pajak..."
-                        className="h-10 flex-1 rounded-xl border border-signal-line bg-white px-3 text-[13px] focus:border-signal-blue-500 focus:outline-none"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        loading={sendingChat}
-                        disabled={!chatInput.trim()}
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                      </Button>
-                    </form>
-                  </Card>
+                        <span className="rounded-lg bg-signal-blue-700 px-3 py-1.5 text-[11px] font-bold text-white shrink-0">
+                          Buka Chat
+                        </span>
+                      </button>
+                    </Card>
+                  ))
                 )}
               </div>
             )}
@@ -1144,6 +1045,96 @@ export default function AdminPage() {
               </div>
             )}
           </>
+        )}
+
+        {/* MODAL VERIFIKASI HAPUS PENGAJUAN ADMIN */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <Card className="w-full max-w-[360px] space-y-3 border-2 border-signal-danger-600 bg-white shadow-modal">
+              <div className="flex items-start gap-2 text-signal-danger-600">
+                <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-[15px] font-extrabold">Verifikasi Hapus Pengajuan</h3>
+                  <p className="text-[12px] text-signal-inkSoft mt-0.5">
+                    Anda akan menghapus pengajuan{" "}
+                    <strong className="font-mono text-signal-ink">{deleteTarget.plate}</strong> atas
+                    nama <strong>{deleteTarget.ownerName}</strong> secara permanen.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-signal-inkSoft mb-1">
+                  Alasan Penghapusan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="Mis. data uji coba / duplikat tidak valid"
+                  className="h-10 w-full rounded-lg border border-signal-line px-3 text-[12px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-signal-inkSoft mb-1">
+                  Ketik <span className="font-mono font-bold text-signal-danger-600">HAPUS</span>{" "}
+                  atau plat{" "}
+                  <span className="font-mono font-bold text-signal-ink">{deleteTarget.plate}</span>{" "}
+                  untuk verifikasi:
+                </label>
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="Ketik HAPUS"
+                  className="h-10 w-full rounded-lg border border-red-200 px-3 font-mono text-[13px] uppercase focus:border-signal-danger-600 focus:outline-none"
+                />
+              </div>
+
+              <label className="flex items-start gap-2 text-[11.5px] text-signal-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deleteVerifiedCheck}
+                  onChange={(e) => setDeleteVerifiedCheck(e.target.checked)}
+                  className="mt-0.5 shrink-0"
+                />
+                <span>
+                  Saya telah memverifikasi bahwa pengajuan ini tidak penting dan tidak memengaruhi
+                  transaksi lunas.
+                </span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={deletingTx}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  loading={deletingTx}
+                  disabled={
+                    deletingTx ||
+                    !deleteVerifiedCheck ||
+                    (deleteConfirmText.trim().toUpperCase().replace(/\s+/g, "") !== "HAPUS" &&
+                      deleteConfirmText.trim().toUpperCase().replace(/\s+/g, "") !==
+                        deleteTarget.plate.trim().toUpperCase().replace(/\s+/g, ""))
+                  }
+                  onClick={() => void handleConfirmDeleteTx()}
+                >
+                  <Trash2 className="h-3.5 w-3.5 inline mr-1" />
+                  Hapus Permanen
+                </Button>
+              </div>
+            </Card>
+          </div>
         )}
       </div>
     </AuthGuard>

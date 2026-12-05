@@ -1,20 +1,24 @@
 "use client";
 
-import { Building2, Check, QrCode, Smartphone, Wallet } from "lucide-react";
-import { PAYMENT_METHODS } from "@/lib/constants";
+import { Building2, Check, CreditCard, QrCode, Wallet } from "lucide-react";
+import {
+  getPaymentCategory,
+  PAYMENT_CATEGORIES,
+  type PaymentCategory,
+} from "@/lib/constants";
 import { cn } from "@/lib/utils/cn";
 import type { PaymentMethod } from "@/types/transaction";
 
-function getMethodIcon(method: PaymentMethod) {
-  switch (method) {
-    case "QRIS":
+function getCategoryIcon(category: PaymentCategory) {
+  switch (category) {
+    case "QR":
       return QrCode;
-    case "BRIVA":
+    case "VA":
       return Building2;
-    case "DANA":
+    case "EWALLET":
       return Wallet;
-    default:
-      return Smartphone;
+    case "KANAL":
+      return CreditCard;
   }
 }
 
@@ -27,36 +31,61 @@ export function PaymentMethodGrid({
   onSelect: (method: PaymentMethod) => void;
   disabled?: boolean;
 }) {
+  const activeCategory = getPaymentCategory(selected);
+
+  const handleSelectCategory = (category: PaymentCategory) => {
+    if (disabled) return;
+    if (category === "QR") {
+      onSelect("QRIS");
+    } else if (category === "VA") {
+      if (activeCategory !== "VA") {
+        onSelect("BRIVA");
+      }
+    } else if (category === "EWALLET") {
+      if (activeCategory !== "EWALLET") {
+        onSelect("DANA");
+      }
+    } else if (category === "KANAL") {
+      onSelect("KANAL_PEMBAYARAN");
+    }
+  };
+
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="text-[16px] font-bold text-signal-ink">Pilih Metode Pembayaran</h2>
         <span className="text-[11px] font-semibold text-signal-inkSoft">Midtrans Sandbox</span>
       </div>
-      <div className="grid grid-cols-3 gap-2.5 pt-1">
-        {PAYMENT_METHODS.map((item) => {
-          const isActive = selected === item.id;
-          const Icon = getMethodIcon(item.id);
+      <div className="grid grid-cols-2 gap-2.5 pt-2">
+        {PAYMENT_CATEGORIES.map((cat) => {
+          const isActive = activeCategory === cat.id;
+          const Icon = getCategoryIcon(cat.id);
+          const testId =
+            cat.id === "QR"
+              ? "payment-method-QRIS"
+              : cat.id === "KANAL"
+              ? "payment-method-KANAL_PEMBAYARAN"
+              : `payment-category-${cat.id}`;
           return (
             <button
-              key={item.id}
+              key={cat.id}
               type="button"
               disabled={disabled}
-              onClick={() => onSelect(item.id)}
-              data-testid={`payment-method-${item.id}`}
-              aria-label={`Pilih metode ${item.label}`}
+              onClick={() => handleSelectCategory(cat.id)}
+              data-testid={testId}
+              aria-label={`Pilih metode ${cat.label}`}
               aria-pressed={isActive}
               className={cn(
-                "relative flex h-[76px] flex-col items-center justify-center gap-1 rounded-[12px] px-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-blue-500",
+                "relative flex min-h-[82px] flex-col items-center justify-center gap-1 rounded-[12px] px-2.5 py-2.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-blue-500",
                 isActive
                   ? "border-2 border-signal-blue-700 bg-signal-blue-50 text-signal-blue-900 shadow-card"
                   : "border border-signal-line bg-white text-signal-inkSoft hover:border-signal-blue-500/50",
                 disabled && "opacity-70 cursor-not-allowed"
               )}
             >
-              {item.badge && (
-                <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-badge bg-signal-gold-500 px-1.5 py-0.5 text-[8px] font-extrabold text-signal-blue-900 shadow-sm">
-                  {item.badge}
+              {cat.badge && (
+                <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-badge bg-signal-gold-500 px-2 py-0.5 text-[8.5px] font-extrabold text-signal-blue-900 shadow-sm">
+                  {cat.badge}
                 </span>
               )}
               {isActive && (
@@ -71,7 +100,10 @@ export function PaymentMethodGrid({
                 )}
                 aria-hidden="true"
               />
-              <span className="text-[12px] font-bold">{item.label}</span>
+              <span className="text-[12.5px] font-bold text-signal-ink">{cat.label}</span>
+              <span className="text-[10px] leading-tight text-signal-inkSoft">
+                {cat.subtitle}
+              </span>
             </button>
           );
         })}

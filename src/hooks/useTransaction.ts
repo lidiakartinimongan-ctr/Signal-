@@ -5,6 +5,7 @@ import {
   subscribeUserTransactions,
   subscribeWebhookLogs,
 } from "@/lib/firebase/firestore";
+import { deduplicateTransactionsPerVehicle } from "@/lib/utils/vehicleEligibility";
 import { useAppStore } from "@/store/appStore";
 import type { Transaction } from "@/types/transaction";
 import type { WebhookLog } from "@/types/webhook";
@@ -29,7 +30,7 @@ export function useTransaction(ownerUid?: string) {
     const unsub = subscribeUserTransactions(
       ownerUid,
       (list) => {
-        setTransactions(list);
+        setTransactions(deduplicateTransactionsPerVehicle(list));
         setLoading(false);
         setError(null);
       },

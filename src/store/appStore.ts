@@ -14,6 +14,7 @@ export interface NotificationItem {
   body: string;
   at: string;
   read: boolean;
+  href?: string;
 }
 
 interface AppState {
@@ -23,7 +24,7 @@ interface AppState {
   setSelectedTxId: (txId: string | null) => void;
   showToast: (type: ToastMessage["type"], message: string) => void;
   clearToast: () => void;
-  addNotification: (title: string, body: string) => void;
+  addNotification: (title: string, body: string, href?: string) => void;
   markAllNotificationsRead: () => void;
 }
 
@@ -37,7 +38,7 @@ export const useAppStore = create<AppState>((set) => ({
       toast: { id: `${Date.now()}`, type, message },
     }),
   clearToast: () => set({ toast: null }),
-  addNotification: (title, body) =>
+  addNotification: (title, body, href) =>
     set((s) => ({
       notifications: [
         {
@@ -49,6 +50,7 @@ export const useAppStore = create<AppState>((set) => ({
             minute: "2-digit",
           }),
           read: false,
+          ...(href ? { href } : {}),
         },
         ...s.notifications.slice(0, 14),
       ],

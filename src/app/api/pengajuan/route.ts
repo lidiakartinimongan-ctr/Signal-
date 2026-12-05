@@ -45,7 +45,7 @@ const dsSchema = z.object({
     .int()
     .min(1980, "Tahun kendaraan tidak valid")
     .max(new Date().getFullYear() + 1, "Tahun kendaraan melebihi batas"),
-  stnkExpiry: z.string().min(8, "Tanggal masa berlaku STNK wajib diisi"),
+  stnkExpiry: z.string().optional(),
   samsatRegion: z.string().min(3, "Wilayah Samsat wajib dipilih"),
   deliveryOption: z.enum(["AMBIL_SAMSAT", "SKH", "EXPRESS", "SAME_DAY"]),
   shippingAddress: z.string().min(8, "Alamat pengiriman TBPKP minimal 8 karakter"),

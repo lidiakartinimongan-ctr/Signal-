@@ -26,6 +26,7 @@ import {
   notifyLocalTransactionUpdate,
 } from "@/lib/firebase/firestore";
 import { getDeliveryOptionMeta } from "@/lib/constants";
+import { getDeliveryVerificationReminderState } from "@/lib/utils/deliveryReminder";
 import { useAppStore } from "@/store/appStore";
 
 export default function LacakPage() {
@@ -307,6 +308,17 @@ export default function LacakPage() {
                             ? "Status di sistem tercatat sudah Tiba di Rumah. Mohon konfirmasi jika paket fisik sudah di tangan Anda, atau beritahu petugas bila paket belum sampai."
                             : "Jika TBPKP fisik sudah tiba di tangan Anda, klik konfirmasi diterima. Jika status tiba namun paket belum sampai, laporkan ke petugas."}
                         </p>
+                        {(() => {
+                          const reminder = getDeliveryVerificationReminderState(transaction);
+                          if (!reminder.overdue) return null;
+                          return (
+                            <p className="mt-1.5 rounded-lg bg-amber-100/90 border border-amber-300 px-2.5 py-1.5 text-[11.5px] font-bold text-amber-900">
+                              Pengingat: Sudah lebih dari{" "}
+                              {Math.max(12, Math.floor(reminder.hoursElapsed))} jam sejak Admin
+                              memperbarui status Tiba di Rumah. Segera lakukan konfirmasi.
+                            </p>
+                          );
+                        })()}
                       </div>
                     </div>
 

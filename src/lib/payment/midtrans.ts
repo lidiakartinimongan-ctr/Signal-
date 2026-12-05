@@ -34,12 +34,25 @@ export async function createMidtransSnapTransaction(
   const snap = createSnapClient();
 
   const enabledPaymentsMap: Record<string, string[]> = {
+    QRIS: ["qris", "other_qris"],
+    BRIVA: ["bri_va"],
+    BNIVA: ["bni_va"],
+    MANDIRI_VA: ["echannel"],
+    BCAVA: ["bca_va"],
+    SEABANK_VA: ["other_va", "permata_va"],
+    OTHER_VA: ["permata_va", "other_va"],
     DANA: ["dana"],
     GOPAY: ["gopay"],
     OVO: ["ovo"],
     SHOPEEPAY: ["shopeepay"],
-    QRIS: ["qris", "other_qris"],
-    BRIVA: ["bri_va"],
+    KANAL_PEMBAYARAN: [
+      "bri_va",
+      "bni_va",
+      "echannel",
+      "bca_va",
+      "permata_va",
+      "other_va",
+    ],
   };
 
   const parameter = {

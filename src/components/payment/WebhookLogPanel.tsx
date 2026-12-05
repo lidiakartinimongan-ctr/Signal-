@@ -19,7 +19,15 @@ function getLogIcon(status: WebhookLogStatus): string {
   }
 }
 
-export function WebhookLogPanel({ logs }: { logs: WebhookLog[] }) {
+export function WebhookLogPanel({
+  logs,
+  title = "LOG TRANSAKSI & WEBHOOK",
+  expanded = false,
+}: {
+  logs: WebhookLog[];
+  title?: string;
+  expanded?: boolean;
+}) {
   const [filter, setFilter] = useState<FilterOption>("SEMUA");
 
   const filtered = useMemo(() => {
@@ -39,7 +47,7 @@ export function WebhookLogPanel({ logs }: { logs: WebhookLog[] }) {
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
           <span className="font-mono text-[12px] font-bold tracking-wide text-emerald-300">
-            LOG TRANSAKSI &amp; WEBHOOK
+            {title}
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -61,14 +69,20 @@ export function WebhookLogPanel({ logs }: { logs: WebhookLog[] }) {
         </div>
       </div>
 
-      <div className="mt-2.5 max-h-48 space-y-1.5 overflow-y-auto font-mono text-[12px]">
+      <div
+        className={cn(
+          "mt-2.5 space-y-1.5 overflow-y-auto font-mono text-[12px]",
+          expanded ? "max-h-[460px]" : "max-h-48"
+        )}
+      >
         {filtered.length === 0 ? (
           <p className="py-3 text-center text-slate-400">
-            Belum ada catatan webhook/sinkronisasi pembayaran untuk transaksi ini.
+            Belum ada riwayat aktivitas/sinkronisasi pembayaran untuk transaksi ini.
           </p>
         ) : (
           filtered.map((log) => {
-            const time = new Date(log.receivedAt).toLocaleTimeString("id-ID", {
+            const time = new Date(log.receivedAt).toLocaleString("id-ID", {
+              ...(expanded ? { day: "2-digit", month: "short" } : {}),
               hour: "2-digit",
               minute: "2-digit",
               second: "2-digit",

@@ -6,7 +6,6 @@ import {
   AlertCircle,
   Calendar,
   CarFront,
-  CheckCircle2,
   ClipboardEdit,
   CreditCard,
   FileBadge2,
@@ -44,6 +43,10 @@ function splitPlate(plate: string): [string, string, string] {
   return [cleaned, "", ""];
 }
 
+function isValidChassisLast5(val?: string): boolean {
+  return Boolean(val && /^[A-Za-z0-9]{5}$/.test(val.trim()));
+}
+
 interface SavedVehicleEntry {
   key: string;
   plate: string;
@@ -65,11 +68,14 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
     transactions.forEach((tx) => {
       const compact = tx.plate.replace(/\s+/g, "").toUpperCase();
       if (!map.has(compact)) {
+        const txChassis = isValidChassisLast5(tx.ds?.chassisLast5)
+          ? tx.ds.chassisLast5.trim().toUpperCase()
+          : "";
         map.set(compact, {
           key: `tx-${tx.id}`,
           plate: tx.plate,
           brand: tx.vehicleBrand,
-          chassisLast5: tx.ds?.chassisLast5 || "",
+          chassisLast5: txChassis,
           phone: tx.ds?.phone,
           nikMasked: tx.ds?.nikMasked,
           transaction: tx,
@@ -79,15 +85,26 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
     vehicles.forEach((v) => {
       const compact = v.plate.replace(/\s+/g, "").toUpperCase();
       const existing = map.get(compact);
+      const vehChassis = isValidChassisLast5(v.chassisLast5)
+        ? v.chassisLast5.trim().toUpperCase()
+        : "";
+      const vehicleNikMasked =
+        v.ownershipType === "KELUARGA_KK" && v.ownerNikMasked
+          ? v.ownerNikMasked
+          : v.ownerNikMasked || existing?.nikMasked;
       if (existing) {
         existing.vehicle = v;
-        if (!existing.chassisLast5) existing.chassisLast5 = v.chassisLast5;
+        if (!isValidChassisLast5(existing.chassisLast5) && vehChassis) {
+          existing.chassisLast5 = vehChassis;
+        }
+        if (vehicleNikMasked) existing.nikMasked = vehicleNikMasked;
       } else {
         map.set(compact, {
           key: `veh-${v.id}`,
           plate: v.plate,
           brand: `${v.brand} (${v.year})`,
-          chassisLast5: v.chassisLast5,
+          chassisLast5: vehChassis,
+          nikMasked: vehicleNikMasked,
           vehicle: v,
         });
       }
@@ -119,6 +136,7 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
     vehicle?: Vehicle;
   } | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
+  const lastAutoFilledRef = useRef<string>("");
 
   const activeEntry = useMemo(() => {
     if (savedEntries.length === 0) return null;
@@ -166,22 +184,32 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
   useEffect(() => {
     if (user) {
       setNikDisplay(
-        activeEntry?.nikMasked && activeEntry.nikMasked !== "Belum dilengkapi"
+        activeEntry?.nikMasked &&
+          activeEntry.nikMasked !== "Belum dilengkapi" &&
+          activeEntry.nikMasked !== "Belum diisi"
           ? activeEntry.nikMasked
           : user.nikMasked || ""
       );
-      setPhoneInput(activeEntry?.phone || user.phone || "");
+      setPhoneInput(user.phone || activeEntry?.phone || "");
       setEmailInput(user.email || "");
     }
 
     if (activeEntry) {
+      const syncSignature = `${activeEntry.key}:${activeEntry.plate}:${activeEntry.chassisLast5}`;
+      if (lastAutoFilledRef.current === syncSignature) {
+        return;
+      }
+      lastAutoFilledRef.current = syncSignature;
+
       const [p1, p2, p3] = splitPlate(activeEntry.plate);
       setPlate1(p1);
       setPlate2(p2);
       setPlate3(p3);
 
-      const ch = (activeEntry.chassisLast5 || "").toUpperCase().slice(0, 5);
-      setDigits([0, 1, 2, 3, 4].map((i) => ch[i] || ""));
+      const cleanChassis = isValidChassisLast5(activeEntry.chassisLast5)
+        ? activeEntry.chassisLast5.trim().toUpperCase().slice(0, 5)
+        : "";
+      setDigits([0, 1, 2, 3, 4].map((i) => cleanChassis[i] || ""));
       setAgreed(true);
     }
   }, [activeEntry, user]);
@@ -229,7 +257,11 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
     (matchedVeh ? `${matchedVeh.brand} (${matchedVeh.year})` : "");
   const displayType = matchedTx?.ds?.vehicleType || matchedVeh?.vehicleType || "MOTOR";
   const displayTypeLabel = normalizeVehicleCategoryLabel(displayType);
-  const displayChassis = matchedTx?.ds?.chassisLast5 || matchedVeh?.chassisLast5 || "-";
+  const displayChassis = isValidChassisLast5(matchedVeh?.chassisLast5)
+    ? matchedVeh!.chassisLast5
+    : isValidChassisLast5(matchedTx?.ds?.chassisLast5)
+    ? matchedTx!.ds.chassisLast5
+    : "-";
   const displaySamsat = matchedTx?.ds?.samsatRegion || matchedVeh?.samsatRegion || "-";
   const displayExpiry = matchedTx?.stnkExpiry || matchedVeh?.stnkExpiry || new Date().toISOString();
   const displayOwner = matchedVeh?.ownerName || matchedTx?.ownerName || user?.name || "-";
@@ -289,14 +321,14 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
               Belum Ada Kendaraan Tersimpan
             </p>
             <p className="text-[12px] text-signal-inkSoft mt-0.5">
-              Input &amp; klik &ldquo;Simpan Data Kendaraan &amp; STNK&rdquo; di menu Data DS agar
-              Cek Ranmor &amp; Cek Pajak langsung terisi otomatis.
+              Tambahkan kendaraan terlebih dahulu di menu Kendaraan agar Cek Ranmor, Cek Pajak,
+              dan Pengajuan DS langsung terisi otomatis.
             </p>
           </div>
-          <Link href="/pengajuan" className="inline-block">
+          <Link href="/kendaraan/tambah" className="inline-block">
             <Button size="sm" variant="primary">
               <ClipboardEdit className="h-4 w-4 inline mr-1.5" />
-              Isi &amp; Simpan Data Kendaraan
+              Tambah Data Kendaraan
             </Button>
           </Link>
         </Card>
@@ -321,6 +353,8 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
               />
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 maxLength={4}
                 value={plate2}
                 onChange={(e) => setPlate2(e.target.value.replace(/\D/g, ""))}
@@ -356,6 +390,8 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
                     digitRefs.current[idx] = el;
                   }}
                   type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   maxLength={1}
                   value={d}
                   onChange={(e) => handleDigitChange(idx, e.target.value)}
@@ -371,7 +407,7 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
             <div className="space-y-3 pt-1 border-t border-signal-line">
               <div>
                 <label className="block text-[12px] font-semibold text-signal-inkSoft mb-1">
-                  NIK (Terisi Otomatis dari Profil)
+                  NIK Pemilik Kendaraan (Terisi Otomatis)
                   <span className="text-signal-danger-600">*</span>
                 </label>
                 <input
@@ -445,9 +481,9 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
 
       {hasMatch && (
         <div ref={resultRef}>
-        <Card className="space-y-3 border-2 border-signal-blue-700">
-          <div className="flex items-start justify-between gap-2">
-            <div>
+        <Card className="space-y-3 border-2 border-signal-blue-700 overflow-hidden">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-wider text-signal-blue-700">
                 {mode === "ranmor" ? "HASIL CEK RANMOR" : "HASIL CEK PAJAK KENDARAAN"}
               </p>
@@ -468,6 +504,7 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
                   : "GOLD"
               }
               customLabel={matchedTx ? undefined : "TERSIMPAN (BELUM AJU DS)"}
+              className="max-w-full"
             />
           </div>
 
@@ -547,7 +584,7 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="grid grid-cols-1 gap-2 pt-1">
             {mode === "ranmor" ? (
               <Link href="/cek-pajak" className="block">
                 <Button variant="secondary" fullWidth size="sm">
@@ -555,7 +592,12 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
                 </Button>
               </Link>
             ) : !matchedTx ? (
-              <Link href="/pengajuan" className="block">
+              <Link
+                href={`/pengajuan?plate=${encodeURIComponent(displayPlate)}${
+                  matchedVeh?.id ? `&vehicleId=${encodeURIComponent(matchedVeh.id)}` : ""
+                }`}
+                className="block"
+              >
                 <Button variant="primary" fullWidth size="sm">
                   <ClipboardEdit className="h-4 w-4 inline mr-1.5" />
                   Ajukan DS &amp; Bayar
@@ -568,6 +610,20 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
                   Buka e-TBPKP
                 </Button>
               </Link>
+            ) : matchedTx.submissionStatus === "PERLU_REVISI" ? (
+              <Link href={`/pengajuan?edit=${matchedTx.id}`} className="block">
+                <Button variant="primary" fullWidth size="sm">
+                  <ClipboardEdit className="h-4 w-4 inline mr-1.5" />
+                  Perbaiki Data DS
+                </Button>
+              </Link>
+            ) : matchedTx.submissionStatus === "MENUNGGU_VERIFIKASI_ADMIN" ? (
+              <Link href="/pengajuan" className="block">
+                <Button variant="secondary" fullWidth size="sm">
+                  <ClipboardEdit className="h-4 w-4 inline mr-1.5" />
+                  Lihat Status DS
+                </Button>
+              </Link>
             ) : (
               <Link href="/bayar" className="block">
                 <Button variant="primary" fullWidth size="sm">
@@ -576,12 +632,6 @@ export function VehicleLookupForm({ mode }: { mode: "ranmor" | "pajak" }) {
                 </Button>
               </Link>
             )}
-            <Link href="/lacak" className="block">
-              <Button variant="secondary" fullWidth size="sm">
-                <CheckCircle2 className="h-4 w-4 inline mr-1.5 text-signal-success-600" />
-                Lacak TBPKP
-              </Button>
-            </Link>
           </div>
         </Card>
         </div>

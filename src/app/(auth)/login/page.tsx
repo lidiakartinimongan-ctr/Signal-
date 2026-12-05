@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { AlertCircle, ShieldCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -45,6 +45,7 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
   const [sendingReset, setSendingReset] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     void consumeGoogleRedirectResult()
@@ -216,13 +217,28 @@ export default function LoginPage() {
                 >
                   Kata Sandi
                 </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  placeholder="Minimal 6 karakter"
-                  {...register("password")}
-                  className="h-12 w-full rounded-input border border-signal-line px-4 text-[15px] placeholder:text-signal-inkFaint focus:border-signal-blue-500 focus:outline-none focus:ring-2 focus:ring-signal-blue-100"
-                />
+                <div className="relative">
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Minimal 6 karakter"
+                    {...register("password")}
+                    className="h-12 w-full rounded-input border border-signal-line pl-4 pr-12 text-[15px] placeholder:text-signal-inkFaint focus:border-signal-blue-500 focus:outline-none focus:ring-2 focus:ring-signal-blue-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
+                    aria-pressed={showPassword}
+                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-signal-inkSoft hover:text-signal-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-blue-500 rounded-r-input"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-5 w-5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
                 {errors.password && (
                   <p className="mt-1 text-[12px] text-signal-danger-600">
                     ⚠️ {errors.password.message}

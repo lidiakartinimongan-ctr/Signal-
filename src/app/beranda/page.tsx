@@ -11,7 +11,6 @@ import {
   MessageSquareMore,
   PlusCircle,
   ShieldCheck,
-  User,
 } from "lucide-react";
 import { AuthGuard } from "@/components/layout/AuthGuard";
 import { Card } from "@/components/ui/card";
@@ -22,7 +21,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLiveChat } from "@/hooks/useLiveChat";
 import { useTransaction } from "@/hooks/useTransaction";
 import { useVehicles } from "@/hooks/useVehicles";
-import { maskPlate } from "@/lib/utils/maskPlate";
+import { getVehicleSubmissionEligibility } from "@/lib/utils/vehicleEligibility";
 
 export default function BerandaPage() {
   const { user } = useAuth();
@@ -36,7 +35,10 @@ export default function BerandaPage() {
   } = useTransaction(user?.uid);
   const { vehicles } = useVehicles(user?.uid);
   const { unreadChatCount, presence } = useLiveChat(user?.uid);
-  const savedVehicle = vehicles[0] ?? null;
+  const savedVehicle =
+    vehicles.find((v) => getVehicleSubmissionEligibility(v.plate, transactions).eligible) ??
+    vehicles[0] ??
+    null;
 
   const firstName = user?.name.split(" ")[0] || "Warga";
   const isStaff =
@@ -113,9 +115,9 @@ export default function BerandaPage() {
               <ChevronRight className="h-4 w-4 text-signal-inkFaint" />
             </div>
             <div className="mt-2.5">
-              <p className="text-[14px] font-bold text-signal-ink">Data DS</p>
+              <p className="text-[14px] font-bold text-signal-ink">Ajukan DS &amp; Bayar</p>
               <p className="text-[11px] text-signal-inkSoft leading-snug mt-0.5">
-                Isi data diri, STNK &amp; ajukan pengesahan
+                Ajukan pengesahan digital &amp; cek status DS
               </p>
             </div>
           </Link>
@@ -161,24 +163,29 @@ export default function BerandaPage() {
         ) : transaction ? (
           <VehicleCard transaction={transaction} />
         ) : savedVehicle ? (
-          <Card className="space-y-3 border-signal-blue-100">
-            <div className="flex items-start justify-between gap-2">
-              <div>
+          <Card className="space-y-3 border-signal-blue-100 overflow-hidden">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-signal-blue-700">
                   Kendaraan Tersimpan
                 </p>
                 <div className="mt-1">
                   <span className="plate text-[18px]">{savedVehicle.plate}</span>
                 </div>
-                <p className="mt-1.5 text-[13px] font-semibold text-signal-ink">
+                <p className="mt-1.5 text-[13px] font-semibold text-signal-ink break-words">
                   {savedVehicle.brand} ({savedVehicle.year}) • Rangka ...{savedVehicle.chassisLast5}
                 </p>
               </div>
-              <span className="rounded-badge bg-signal-gold-100 px-2.5 py-1 text-[10px] font-bold text-signal-blue-900">
+              <span className="shrink-0 rounded-badge bg-signal-gold-100 px-2.5 py-1 text-[10px] font-bold text-signal-blue-900">
                 SIAP CEK PAJAK
               </span>
             </div>
-            <Link href="/pengajuan" className="block">
+            <Link
+              href={`/pengajuan?vehicleId=${encodeURIComponent(
+                savedVehicle.id
+              )}&plate=${encodeURIComponent(savedVehicle.plate)}`}
+              className="block"
+            >
               <Button fullWidth variant="primary" size="sm">
                 <ClipboardEdit className="h-4 w-4 inline mr-1.5" aria-hidden="true" />
                 Lanjutkan Pengajuan DS ke Admin
@@ -200,69 +207,18 @@ export default function BerandaPage() {
             <Link href="/pengajuan" className="block pt-1">
               <Button fullWidth variant="primary">
                 <PlusCircle className="h-4 w-4 inline mr-2" aria-hidden="true" />
-                Isi Data Diri &amp; Kendaraan (DS)
+                Ajukan DS &amp; Bayar
               </Button>
             </Link>
           </Card>
         )}
 
-        {user && (
-          <Card className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold uppercase tracking-wider text-signal-inkSoft">
-                DATA WAJIB PAJAK
-              </span>
-              <Link
-                href="/profil"
-                className="text-[11px] font-bold text-signal-blue-700 hover:underline"
-              >
-                Ubah Profil &amp; Alamat
-              </Link>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[12px]">
-              <div>
-                <p className="text-signal-inkFaint">Nama</p>
-                <p className="font-semibold text-signal-ink truncate">{user.name}</p>
-              </div>
-              <div>
-                <p className="text-signal-inkFaint">NIK (Tersensor)</p>
-                <p className="font-mono font-semibold text-signal-ink">
-                  {user.nikMasked || "Belum diisi"}
-                </p>
-              </div>
-              <div>
-                <p className="text-signal-inkFaint">No. HP</p>
-                <p className="font-mono text-signal-ink">{user.phone || "-"}</p>
-              </div>
-              <div>
-                <p className="text-signal-inkFaint">Plat Aktif</p>
-                <p className="font-mono font-semibold text-signal-ink">
-                  {transaction
-                    ? maskPlate(transaction.plate)
-                    : savedVehicle
-                    ? maskPlate(savedVehicle.plate)
-                    : "-"}
-                </p>
-              </div>
-            </div>
-            {user.address && (
-              <div className="pt-1 border-t border-signal-line text-[11px] text-signal-inkSoft flex items-start gap-1.5">
-                <User className="h-3.5 w-3.5 shrink-0 mt-0.5 text-signal-blue-700" />
-                <span>
-                  {user.address.street}, RT/RW {user.address.rtRw}, {user.address.kelurahan},{" "}
-                  {user.address.kecamatan}, {user.address.city} {user.address.postalCode}
-                </span>
-              </div>
-            )}
-          </Card>
-        )}
-
         <div className="space-y-2.5">
           {transaction && (
-            <Link href="/pengajuan?new=1" className="block">
+            <Link href="/pengajuan" className="block">
               <Button fullWidth variant="secondary" size="sm">
                 <PlusCircle className="h-4 w-4 inline mr-1.5" aria-hidden="true" />
-                Daftarkan Kendaraan / Pengajuan DS Baru
+                Ajukan DS Kendaraan Lain / Baru
               </Button>
             </Link>
           )}

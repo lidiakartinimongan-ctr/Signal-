@@ -12,7 +12,7 @@ export function TransactionSwitcher({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  if (transactions.length <= 1) return null;
+  if (transactions.length === 0) return null;
 
   return (
     <div className="rounded-card border border-signal-line bg-white p-3 shadow-card">
@@ -21,7 +21,7 @@ export function TransactionSwitcher({
         className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-signal-inkSoft mb-1.5"
       >
         <CarFront className="h-3.5 w-3.5 text-signal-blue-700" aria-hidden="true" />
-        Pilih Kendaraan / Pengajuan ({transactions.length})
+        Pilih Kendaraan / Pengajuan DS ({transactions.length})
       </label>
       <select
         id="tx-switcher"

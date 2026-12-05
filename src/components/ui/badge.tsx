@@ -139,14 +139,18 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-badge px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap",
+        "inline-flex min-w-0 max-w-full items-center gap-1 rounded-badge px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide leading-tight",
         cfg.bg,
         cfg.text,
         className
       )}
     >
-      {cfg.icon ?? <span className={cn("h-2 w-2 rounded-full", cfg.dot)} aria-hidden="true" />}
-      <span>{customLabel ?? cfg.label}</span>
+      {cfg.icon ? (
+        <span className="shrink-0">{cfg.icon}</span>
+      ) : (
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", cfg.dot)} aria-hidden="true" />
+      )}
+      <span className="break-words">{customLabel ?? cfg.label}</span>
     </span>
   );
 }

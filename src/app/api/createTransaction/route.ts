@@ -5,7 +5,20 @@ import { checkRateLimit, createTransactionServer } from "@/lib/server/store";
 
 const createTxSchema = z.object({
   transactionId: z.string().min(4),
-  paymentMethod: z.enum(["QRIS", "BRIVA", "GOPAY", "DANA", "OVO", "SHOPEEPAY"]),
+  paymentMethod: z.enum([
+    "QRIS",
+    "BRIVA",
+    "BNIVA",
+    "MANDIRI_VA",
+    "BCAVA",
+    "SEABANK_VA",
+    "OTHER_VA",
+    "GOPAY",
+    "DANA",
+    "OVO",
+    "SHOPEEPAY",
+    "KANAL_PEMBAYARAN",
+  ]),
   deliveryOption: z.enum(["AMBIL_SAMSAT", "SKH", "EXPRESS", "SAME_DAY"]),
   idempotencyKey: z.string().min(4).optional(),
 });

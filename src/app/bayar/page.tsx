@@ -5,15 +5,23 @@ import Link from "next/link";
 import Script from "next/script";
 import {
   AlertTriangle,
+  Building2,
+  Check,
   CheckCircle2,
+  ChevronRight,
+  ChevronUp,
   ClipboardEdit,
   Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   FileBadge2,
+  History,
+  MapPin,
   QrCode,
   RefreshCw,
   ShieldAlert,
+  Truck,
   Wallet,
 } from "lucide-react";
 import { AuthGuard } from "@/components/layout/AuthGuard";
@@ -22,15 +30,22 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TransactionSwitcher } from "@/components/vehicle/TransactionSwitcher";
 import { PaymentMethodGrid } from "@/components/payment/PaymentMethodGrid";
-import { DeliveryOptionCard } from "@/components/payment/DeliveryOptionCard";
 import { BillSummary } from "@/components/payment/BillSummary";
 import { PayButton } from "@/components/payment/PayButton";
-import { WebhookLogPanel } from "@/components/payment/WebhookLogPanel";
+import { PaymentDetailContent } from "@/components/payment/PaymentDetailModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransaction } from "@/hooks/useTransaction";
-import { calculateBillServer, PAYMENT_METHODS } from "@/lib/constants";
+import {
+  calculateBillServer,
+  getDeliveryOptionMeta,
+  getPaymentCategory,
+  KANAL_PEMBAYARAN_BANKS,
+  PAYMENT_METHODS,
+  VA_SIMULATOR_LINKS,
+} from "@/lib/constants";
 import { getAuthToken } from "@/lib/firebase/auth";
 import { notifyLocalTransactionUpdate } from "@/lib/firebase/firestore";
+import { cn } from "@/lib/utils/cn";
 import { formatRupiah } from "@/lib/utils/formatRupiah";
 import { useAppStore } from "@/store/appStore";
 import type { DeliveryOption, PaymentMethod } from "@/types/transaction";
@@ -61,14 +76,13 @@ export default function BayarPage() {
     transaction,
     selectedTxId,
     setSelectedTxId,
-    logs,
     loading,
   } = useTransaction(isStaff ? undefined : user?.uid);
   const showToast = useAppStore((s) => s.showToast);
   const addNotification = useAppStore((s) => s.addNotification);
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>("DANA");
-  const [selectedDelivery, setSelectedDelivery] = useState<DeliveryOption>("SKH");
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>("QRIS");
+  const [expandedKanalBank, setExpandedKanalBank] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -78,9 +92,8 @@ export default function BayarPage() {
   useEffect(() => {
     if (transaction) {
       setSelectedMethod(transaction.payment.method);
-      setSelectedDelivery(transaction.delivery.option);
     }
-  }, [transaction?.id, transaction?.payment.method, transaction?.delivery.option, transaction]);
+  }, [transaction?.id, transaction?.payment.method, transaction]);
 
   const syncMidtransStatus = useCallback(
     async (txId: string, silent = false) => {
@@ -141,25 +154,6 @@ export default function BayarPage() {
     }
   }, [isStaff, user?.uid, transaction?.id, setSelectedTxId, syncMidtransStatus]);
 
-  const handleSelectDelivery = async (option: DeliveryOption) => {
-    setSelectedDelivery(option);
-    if (!transaction || transaction.payment.status === "LUNAS") return;
-    try {
-      const token = await getAuthToken();
-      await fetch(`/api/transactions/${encodeURIComponent(transaction.id)}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ deliveryOption: option }),
-      });
-      notifyLocalTransactionUpdate(user?.uid);
-    } catch {
-      // keep UI optimistic
-    }
-  };
-
   const handlePay = async () => {
     if (!transaction || paying) return;
     setPaying(true);
@@ -177,7 +171,7 @@ export default function BayarPage() {
         body: JSON.stringify({
           transactionId: transaction.id,
           paymentMethod: selectedMethod,
-          deliveryOption: selectedDelivery,
+          deliveryOption: syncedDelivery,
           idempotencyKey: transaction.payment.idempotencyKey,
         }),
       });
@@ -259,18 +253,29 @@ export default function BayarPage() {
 
   const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY;
   const activeMethodMeta = PAYMENT_METHODS.find((m) => m.id === selectedMethod);
+  const activeCategory = getPaymentCategory(selectedMethod);
+  const vaMethods = PAYMENT_METHODS.filter((m) => m.category === "VA");
+  const ewalletMethods = PAYMENT_METHODS.filter((m) => m.category === "EWALLET");
+  const vaSimulator = VA_SIMULATOR_LINKS[selectedMethod] || VA_SIMULATOR_LINKS.BRIVA;
   const isLunas = transaction?.payment.status === "LUNAS";
   const isReadyToPay = transaction?.submissionStatus === "SIAP_BAYAR";
   const needsRevision = transaction?.submissionStatus === "PERLU_REVISI";
   const waitingAdmin = transaction?.submissionStatus === "MENUNGGU_VERIFIKASI_ADMIN";
 
+  const syncedDelivery: DeliveryOption = transaction?.delivery.option || "SKH";
+  const syncedDeliveryMeta = getDeliveryOptionMeta(syncedDelivery);
+  const syncedShippingAddress =
+    transaction?.delivery.address || transaction?.ds?.shippingAddress || "-";
+  const syncedCourierNote =
+    transaction?.delivery.courierNote || transaction?.ds?.courierNote || "";
+
   const liveBill = transaction
-    ? calculateBillServer(selectedDelivery, {
+    ? calculateBillServer(syncedDelivery, {
         pkb: transaction.bill.pkb,
         opsen: transaction.bill.opsen,
         swdkllj: transaction.bill.swdkllj,
       })
-    : calculateBillServer(selectedDelivery);
+    : calculateBillServer(syncedDelivery);
 
   if (isStaff) {
     return (
@@ -408,19 +413,12 @@ export default function BayarPage() {
                     </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <Link href="/etbpkp" className="block">
-                    <Button variant="primary" size="sm" fullWidth>
-                      <FileBadge2 className="h-4 w-4 inline mr-1.5" />
-                      e-TBPKP
-                    </Button>
-                  </Link>
-                  <Link href="/lacak" className="block">
-                    <Button variant="secondary" size="sm" fullWidth>
-                      Lacak TBPKP
-                    </Button>
-                  </Link>
-                </div>
+                <Link href="/etbpkp" className="block">
+                  <Button variant="primary" size="sm" fullWidth>
+                    <FileBadge2 className="h-4 w-4 inline mr-1.5" />
+                    e-TBPKP
+                  </Button>
+                </Link>
               </Card>
             )}
 
@@ -442,23 +440,47 @@ export default function BayarPage() {
               </Card>
             )}
 
-            <PaymentMethodGrid
-              selected={selectedMethod}
-              onSelect={setSelectedMethod}
-              disabled={paying || isLunas}
-            />
+            {isLunas && (
+              <Card className="space-y-3" data-testid="payment-detail-inline">
+                <div className="flex items-center justify-between gap-2 border-b border-signal-line pb-2">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-4 w-4 text-signal-blue-700" aria-hidden="true" />
+                    <h2 className="text-[15px] font-bold text-signal-ink">
+                      Detail Pembayaran
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-signal-blue-700">
+                    {transaction.plate}
+                  </span>
+                </div>
+                <PaymentDetailContent transaction={transaction} showBillBreakdown={false} />
+              </Card>
+            )}
 
-            <Card className="bg-signal-blue-50/60 border-signal-blue-100 space-y-2">
+            {!isLunas && (
+              <>
+                <PaymentMethodGrid
+                  selected={selectedMethod}
+                  onSelect={setSelectedMethod}
+                  disabled={paying || isLunas}
+                />
+
+                <Card className="bg-signal-blue-50/60 border-signal-blue-100 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-bold text-signal-blue-900">
-                  Metode Terpilih: {activeMethodMeta?.label}
+                  Metode Terpilih:{" "}
+                  {activeCategory === "VA"
+                    ? `Virtual Account (${activeMethodMeta?.label || selectedMethod})`
+                    : activeCategory === "EWALLET"
+                    ? `E-Wallet (${activeMethodMeta?.label || selectedMethod})`
+                    : activeMethodMeta?.label || selectedMethod}
                 </span>
                 <span className="font-mono text-[11px] font-bold text-signal-blue-700">
                   {transaction.plate}
                 </span>
               </div>
 
-              {selectedMethod === "QRIS" && (
+              {activeCategory === "QR" && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-3">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white border border-signal-line">
@@ -487,11 +509,53 @@ export default function BayarPage() {
                 </div>
               )}
 
-              {selectedMethod === "BRIVA" && (
-                <div className="space-y-2">
+              {activeCategory === "VA" && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-semibold text-signal-inkSoft">
+                    Pilih Bank Virtual Account:
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {vaMethods.map((va) => {
+                      const isSelectedVa = selectedMethod === va.id;
+                      return (
+                        <button
+                          key={va.id}
+                          type="button"
+                          disabled={paying || isLunas}
+                          onClick={() => setSelectedMethod(va.id)}
+                          data-testid={`payment-method-${va.id}`}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all",
+                            isSelectedVa
+                              ? "border-2 border-signal-blue-700 bg-white text-signal-blue-900 shadow-sm"
+                              : "border-signal-line bg-white/80 text-signal-ink hover:border-signal-blue-500/40",
+                            (paying || isLunas) && "opacity-70 cursor-not-allowed"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Building2
+                              className={cn(
+                                "h-4 w-4 shrink-0",
+                                isSelectedVa ? "text-signal-blue-700" : "text-signal-inkSoft"
+                              )}
+                            />
+                            <span className="truncate text-[12px] font-bold">{va.label}</span>
+                          </div>
+                          {isSelectedVa && (
+                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-signal-blue-700 text-white">
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="flex items-center justify-between rounded-xl bg-white p-2.5 border border-signal-line">
                     <div>
-                      <p className="text-[11px] text-signal-inkSoft">Virtual Account Bank BRI (Sandbox)</p>
+                      <p className="text-[11px] text-signal-inkSoft">
+                        Nomor {activeMethodMeta?.label || "Virtual Account"} (Sandbox)
+                      </p>
                       <p className="font-mono text-[14px] font-extrabold text-signal-blue-900">
                         {transaction.payment.paymentCode || "Dibuat otomatis saat Snap dibuka"}
                       </p>
@@ -510,25 +574,77 @@ export default function BayarPage() {
                     )}
                   </div>
                   <a
-                    href="https://simulator.sandbox.midtrans.com/bri/va/index"
+                    href={vaSimulator.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-signal-blue-100 bg-white px-2.5 py-1.5 text-[11px] font-bold text-signal-blue-700 hover:bg-signal-blue-50"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    Buka Simulator BRI VA (Tanpa Uang Asli)
+                    {vaSimulator.label}
                   </a>
                 </div>
               )}
 
-              {activeMethodMeta?.category === "EWALLET" && (
-                <div className="space-y-2">
+              {activeCategory === "EWALLET" && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-semibold text-signal-inkSoft">
+                    Pilih Dompet Digital (DANA, GoPay, OVO, ShopeePay):
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ewalletMethods.map((ew) => {
+                      const isSelectedEw = selectedMethod === ew.id;
+                      const badgeTone =
+                        ew.id === "DANA"
+                          ? "bg-[#118EEA] text-white"
+                          : ew.id === "GOPAY"
+                          ? "bg-[#00AED6] text-white"
+                          : ew.id === "OVO"
+                          ? "bg-[#4C3494] text-white"
+                          : "bg-[#EE4D2D] text-white";
+                      return (
+                        <button
+                          key={ew.id}
+                          type="button"
+                          disabled={paying || isLunas}
+                          onClick={() => setSelectedMethod(ew.id)}
+                          data-testid={`payment-method-${ew.id}`}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all",
+                            isSelectedEw
+                              ? "border-2 border-signal-blue-700 bg-white text-signal-blue-900 shadow-sm"
+                              : "border-signal-line bg-white/80 text-signal-ink hover:border-signal-blue-500/40",
+                            (paying || isLunas) && "opacity-70 cursor-not-allowed"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={cn(
+                                "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold",
+                                badgeTone
+                              )}
+                            >
+                              {ew.label.slice(0, 1)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-[12px] font-bold">{ew.label}</p>
+                            </div>
+                          </div>
+                          {isSelectedEw && (
+                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-signal-blue-700 text-white">
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="flex items-center justify-between rounded-xl bg-white p-2.5 border border-signal-line">
                     <div className="flex items-center gap-2.5">
                       <Wallet className="h-5 w-5 text-signal-blue-700" />
                       <div>
                         <p className="text-[12px] font-bold text-signal-ink">
-                          Pembayaran {activeMethodMeta.label} via Midtrans Sandbox
+                          Pembayaran {activeMethodMeta?.label} via Midtrans Sandbox
                         </p>
                         <p className="text-[11px] text-signal-inkSoft">
                           Simulasi tanpa uang asli melalui halaman Snap / Simulator Midtrans.
@@ -547,15 +663,167 @@ export default function BayarPage() {
                   </a>
                 </div>
               )}
+
+              {activeCategory === "KANAL" && (
+                <div className="rounded-xl border border-signal-line bg-white overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-signal-line px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <CreditCard className="h-5 w-5 text-signal-blue-900" aria-hidden="true" />
+                      <span className="text-[14px] font-bold text-signal-ink">
+                        Kanal Pembayaran
+                      </span>
+                    </div>
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full border-2 border-signal-blue-700">
+                      <span className="h-2 w-2 rounded-full bg-signal-blue-700" />
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-signal-bg p-2.5 border border-signal-line">
+                      <div className="min-w-0">
+                        <p className="text-[10.5px] font-semibold text-signal-inkSoft">
+                          Kode Pembayaran Tagihan
+                        </p>
+                        <p className="font-mono text-[13px] font-extrabold text-signal-blue-900 truncate">
+                          {transaction.payment.paymentCode || transaction.id}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            transaction.payment.paymentCode || transaction.id
+                          );
+                          showToast("success", "Kode pembayaran disalin.");
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white border border-signal-line px-2.5 py-1.5 text-[11px] font-bold text-signal-blue-700"
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Salin
+                      </button>
+                    </div>
+
+                    <p className="text-[12px] text-signal-inkSoft">
+                      Anda dapat melakukan pembayaran di seluruh Kanal Pembayaran berikut :
+                    </p>
+
+                    <div className="divide-y divide-signal-line">
+                      {KANAL_PEMBAYARAN_BANKS.map((bank) => {
+                        const isOpen = expandedKanalBank === bank.id;
+                        return (
+                          <div key={bank.id} className="py-2.5 first:pt-0 last:pb-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={cn(
+                                    "inline-flex h-7 min-w-[44px] shrink-0 items-center justify-center rounded-md px-1.5 text-[10px] font-extrabold tracking-tight",
+                                    bank.brandBg,
+                                    bank.brandText
+                                  )}
+                                >
+                                  {bank.shortCode}
+                                </span>
+                                <span className="truncate text-[13px] font-bold text-signal-ink">
+                                  {bank.name}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedKanalBank((prev) =>
+                                    prev === bank.id ? null : bank.id
+                                  )
+                                }
+                                data-testid={`kanal-guide-${bank.id}`}
+                                className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-emerald-600 hover:text-emerald-700"
+                              >
+                                {isOpen ? (
+                                  <>
+                                    Tutup Cara Bayar
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                  </>
+                                ) : (
+                                  "Lihat Cara Bayar"
+                                )}
+                              </button>
+                            </div>
+
+                            {isOpen && (
+                              <div className="mt-2.5 rounded-xl bg-slate-100 p-3 text-[12px] text-signal-ink space-y-1">
+                                <p className="font-bold text-signal-ink mb-1">
+                                  {bank.channelTitle} :
+                                </p>
+                                <ol className="space-y-1 text-[11.5px] leading-relaxed text-signal-ink">
+                                  {bank.steps.map((step, idx) => (
+                                    <li key={idx}>
+                                      {idx + 1}. {step}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </Card>
 
-            <DeliveryOptionCard
-              selected={selectedDelivery}
-              onSelect={(opt) => void handleSelectDelivery(opt)}
-              disabled={paying || isLunas}
-            />
+            <Card
+              className="space-y-2.5 border-signal-blue-100 bg-white"
+              data-testid="synced-delivery-summary"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-bold text-signal-ink">
+                  Pengiriman TBPKP Fisik
+                </h2>
+                <span className="rounded-badge bg-signal-blue-50 px-2 py-0.5 text-[10px] font-bold text-signal-blue-700">
+                  Sesuai Pengajuan DS
+                </span>
+              </div>
 
-            <BillSummary bill={liveBill} deliveryOption={selectedDelivery} />
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-signal-line bg-signal-bg/60 p-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-signal-blue-50 text-signal-blue-700">
+                    <Truck className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-signal-ink">
+                      {syncedDeliveryMeta.label}
+                    </p>
+                    <p className="text-[11.5px] text-signal-inkSoft">
+                      {syncedDeliveryMeta.courier} • Estimasi {syncedDeliveryMeta.etaText}
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-[13px] font-extrabold text-signal-blue-900">
+                  {syncedDeliveryMeta.cost === 0
+                    ? "GRATIS"
+                    : formatRupiah(syncedDeliveryMeta.cost)}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 px-3 py-2.5 text-[11.5px] space-y-1 border border-signal-line/70">
+                <div className="flex items-start gap-1.5 text-signal-inkSoft">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-signal-blue-700 mt-0.5" aria-hidden="true" />
+                  <p className="text-signal-ink break-words">
+                    <span className="font-semibold text-signal-inkSoft">Alamat Tujuan: </span>
+                    {syncedShippingAddress}
+                  </p>
+                </div>
+                {syncedCourierNote && (
+                  <p className="pl-5 text-signal-inkSoft break-words">
+                    <span className="font-semibold">Catatan Kurir: </span>
+                    {syncedCourierNote}
+                  </p>
+                )}
+              </div>
+            </Card>
+              </>
+            )}
+
+            <BillSummary bill={liveBill} deliveryOption={syncedDelivery} />
 
             {!isLunas && transaction.payment.snapOrderId && (
               <Button
@@ -577,18 +845,39 @@ export default function BayarPage() {
               </p>
             )}
 
-            <div className="sticky bottom-[76px] z-20 bg-signal-bg/90 pt-1 pb-1 backdrop-blur-sm">
-              <PayButton
-                total={liveBill.total}
-                loading={paying}
-                disabled={!isReadyToPay && !isLunas}
-                isLunas={isLunas}
-                onClick={() => void handlePay()}
-              />
-            </div>
-
-            <WebhookLogPanel logs={logs} />
+            {!isLunas && (
+              <div className="pt-1">
+                <PayButton
+                  total={liveBill.total}
+                  loading={paying}
+                  disabled={!isReadyToPay}
+                  isLunas={false}
+                  onClick={() => void handlePay()}
+                />
+              </div>
+            )}
           </>
+        )}
+
+        {!loading && transaction && (
+          <Link
+            href="/riwayat-aktivitas"
+            className="flex items-center justify-between gap-3 rounded-card border border-signal-line bg-white px-4 py-3 shadow-card hover:border-signal-blue-500/50 hover:bg-signal-blue-50/40 transition-colors"
+            data-testid="open-activity-history-link"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-signal-blue-50 text-signal-blue-700">
+                <History className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-bold text-signal-ink">Riwayat Aktivitas</p>
+                <p className="text-[11px] text-signal-inkSoft truncate">
+                  Lihat linimasa &amp; riwayat aktivitas pengajuan
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-signal-inkFaint" />
+          </Link>
         )}
       </div>
     </AuthGuard>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateBillServer } from "@/lib/constants";
-import { formatRupiah } from "@/lib/utils/formatRupiah";
+import { formatRupiah, formatThousands, parseDigits } from "@/lib/utils/formatRupiah";
 import { maskPlate } from "@/lib/utils/maskPlate";
 
 describe("Kalkulasi Tagihan Server & Util", () => {
@@ -24,5 +24,15 @@ describe("Kalkulasi Tagihan Server & Util", () => {
 
   it("menyensor plat nomor untuk perlindungan PII", () => {
     expect(maskPlate("B 6286 VUJ")).toBe("B 62** VUJ");
+  });
+
+  it("memformat ribuan dengan titik dan memparsing digit pembayaran", () => {
+    expect(formatThousands("121000")).toBe("121.000");
+    expect(formatThousands("80000")).toBe("80.000");
+    expect(formatThousands(35000)).toBe("35.000");
+    expect(formatThousands("")).toBe("");
+    expect(formatThousands("0")).toBe("0");
+    expect(parseDigits("121.000")).toBe(121000);
+    expect(parseDigits("")).toBe(0);
   });
 });

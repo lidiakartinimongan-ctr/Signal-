@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Calendar, ClipboardEdit, CreditCard, FileBadge2, Truck } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PaymentDetailModal } from "@/components/payment/PaymentDetailModal";
 import { ProgressSteps } from "@/components/vehicle/ProgressSteps";
 import type { Transaction } from "@/types/transaction";
 
@@ -37,6 +39,7 @@ function getProgressStepCount(tx: Transaction): number {
 }
 
 export function VehicleCard({ transaction }: { transaction: Transaction }) {
+  const [showPaymentDetail, setShowPaymentDetail] = useState(false);
   const badgeVariant = getMainBadgeVariant(transaction);
   const currentStep = getProgressStepCount(transaction);
   const isLunas = transaction.payment.status === "LUNAS";
@@ -50,29 +53,31 @@ export function VehicleCard({ transaction }: { transaction: Transaction }) {
   });
 
   return (
-    <Card className="space-y-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[12px] font-bold uppercase tracking-wide text-signal-inkSoft">
+    <Card className="space-y-3.5 overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-bold uppercase tracking-wide text-signal-inkSoft truncate">
             {transaction.vehicleBrand}
           </p>
           <div className="mt-1.5">
-            <span className="plate text-[20px]" data-testid="vehicle-plate">
+            <span className="plate text-[18px] sm:text-[20px]" data-testid="vehicle-plate">
               {transaction.plate}
             </span>
           </div>
         </div>
-        <div data-testid="vehicle-status-badge">
+        <div className="shrink-0 max-w-full" data-testid="vehicle-status-badge">
           <StatusBadge variant={badgeVariant} />
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-[12px] text-signal-inkSoft">
-        <span className="inline-flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12px] text-signal-inkSoft">
+        <span className="inline-flex items-center gap-1.5 shrink-0">
           <Calendar className="h-4 w-4 text-signal-blue-700" aria-hidden="true" />
           STNK s/d {expiryText}
         </span>
-        <span className="font-mono text-[11px]">{transaction.ds?.samsatRegion || "-"}</span>
+        <span className="font-mono text-[11px] truncate max-w-full">
+          {transaction.ds?.samsatRegion || "-"}
+        </span>
       </div>
 
       {needsRevision && transaction.ds?.revisionReason && (
@@ -125,17 +130,31 @@ export function VehicleCard({ transaction }: { transaction: Transaction }) {
           </>
         ) : (
           <>
-            <Link href="/bayar" className="block">
+            {isLunas ? (
               <Button
-                variant={isLunas ? "secondary" : "primary"}
+                type="button"
+                variant="secondary"
                 fullWidth
                 size="sm"
-                aria-label="Bayar Sekarang"
+                aria-label="Detail Bayar"
+                onClick={() => setShowPaymentDetail(true)}
               >
                 <CreditCard className="h-4 w-4 inline mr-1.5" aria-hidden="true" />
-                {isLunas ? "Detail Bayar" : "Bayar Sekarang"}
+                Detail Bayar
               </Button>
-            </Link>
+            ) : (
+              <Link href="/bayar" className="block">
+                <Button
+                  variant="primary"
+                  fullWidth
+                  size="sm"
+                  aria-label="Bayar Sekarang"
+                >
+                  <CreditCard className="h-4 w-4 inline mr-1.5" aria-hidden="true" />
+                  Bayar Sekarang
+                </Button>
+              </Link>
+            )}
             <Link href={isLunas ? "/etbpkp" : "/lacak"} className="block">
               <Button
                 variant={isLunas ? "primary" : "secondary"}
@@ -159,6 +178,11 @@ export function VehicleCard({ transaction }: { transaction: Transaction }) {
           </>
         )}
       </div>
+      <PaymentDetailModal
+        transaction={transaction}
+        open={showPaymentDetail}
+        onClose={() => setShowPaymentDetail(false)}
+      />
     </Card>
   );
 }

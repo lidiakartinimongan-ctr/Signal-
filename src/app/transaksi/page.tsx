@@ -9,7 +9,6 @@ import {
   FileSearch2,
   ReceiptText,
   RotateCcw,
-  Truck,
 } from "lucide-react";
 import { AuthGuard } from "@/components/layout/AuthGuard";
 import { Card } from "@/components/ui/card";
@@ -179,23 +178,23 @@ export default function TransaksiPage() {
               const isReadyToPay = tx.submissionStatus === "SIAP_BAYAR";
 
               return (
-                <Card key={tx.id} className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
+                <Card key={tx.id} className="space-y-3 overflow-hidden">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <ReceiptText className="h-4 w-4 text-signal-blue-700" aria-hidden="true" />
-                        <span className="font-mono text-[11px] font-bold text-signal-inkSoft">
+                        <ReceiptText className="h-4 w-4 shrink-0 text-signal-blue-700" aria-hidden="true" />
+                        <span className="font-mono text-[11px] font-bold text-signal-inkSoft truncate">
                           #{tx.id}
                         </span>
                       </div>
                       <p className="mt-1 font-mono text-[16px] font-extrabold text-signal-ink">
                         {tx.plate}
                       </p>
-                      <p className="text-[12px] text-signal-inkSoft">
+                      <p className="text-[12px] text-signal-inkSoft break-words">
                         {tx.vehicleBrand} • {normalizeVehicleCategoryLabel(tx.ds?.vehicleType)}
                       </p>
                     </div>
-                    <StatusBadge variant={getBadgeVariant(tx)} />
+                    <StatusBadge variant={getBadgeVariant(tx)} className="shrink-0" />
                   </div>
 
                   <div className="flex items-center justify-between rounded-xl bg-signal-bg px-3 py-2 text-[12px]">
@@ -241,28 +240,16 @@ export default function TransaksiPage() {
                         </Button>
                       </Link>
                     ) : isLunas ? (
-                      <>
-                        <Link
-                          href="/etbpkp"
-                          onClick={() => setSelectedTxId(tx.id)}
-                          className="block"
-                        >
-                          <Button variant="primary" size="sm" fullWidth>
-                            <FileBadge2 className="h-4 w-4 inline mr-1.5" />
-                            e-TBPKP
-                          </Button>
-                        </Link>
-                        <Link
-                          href="/lacak"
-                          onClick={() => setSelectedTxId(tx.id)}
-                          className="block"
-                        >
-                          <Button variant="secondary" size="sm" fullWidth>
-                            <Truck className="h-4 w-4 inline mr-1.5" />
-                            Lacak
-                          </Button>
-                        </Link>
-                      </>
+                      <Link
+                        href="/etbpkp"
+                        onClick={() => setSelectedTxId(tx.id)}
+                        className="col-span-2 block"
+                      >
+                        <Button variant="primary" size="sm" fullWidth>
+                          <FileBadge2 className="h-4 w-4 inline mr-1.5" />
+                          e-TBPKP
+                        </Button>
+                      </Link>
                     ) : (
                       <Link
                         href="/beranda"

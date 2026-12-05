@@ -9,6 +9,10 @@ const updateProfileSchema = z.object({
     .string()
     .regex(/^\d{16}$/, "NIK wajib 16 digit angka")
     .optional(),
+  kkNumber: z
+    .string()
+    .regex(/^\d{16}$/, "Nomor Kartu Keluarga (KK) wajib 16 digit angka")
+    .optional(),
   email: z.string().email("Format email tidak valid").optional(),
   phone: z
     .string()

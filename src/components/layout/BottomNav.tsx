@@ -19,7 +19,13 @@ const NAV_ITEMS = [
   { href: "/lacak", label: "Lacak", icon: Truck },
 ];
 
-export function BottomNav({ hasUnpaidBill }: { hasUnpaidBill: boolean }) {
+export function BottomNav({
+  hasUnpaidBill,
+  hasPendingDeliveryConfirm = false,
+}: {
+  hasUnpaidBill: boolean;
+  hasPendingDeliveryConfirm?: boolean;
+}) {
   const pathname = usePathname();
 
   return (
@@ -33,6 +39,7 @@ export function BottomNav({ hasUnpaidBill }: { hasUnpaidBill: boolean }) {
             pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
           const isBayar = item.href === "/bayar";
+          const isLacak = item.href === "/lacak";
 
           return (
             <Link
@@ -58,6 +65,12 @@ export function BottomNav({ hasUnpaidBill }: { hasUnpaidBill: boolean }) {
                   <span
                     className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-signal-danger-600 ring-2 ring-white"
                     aria-label="Ada tagihan siap dibayar"
+                  />
+                )}
+                {isLacak && hasPendingDeliveryConfirm && (
+                  <span
+                    className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white"
+                    aria-label="Ada TBPKP menunggu konfirmasi penerimaan"
                   />
                 )}
               </div>

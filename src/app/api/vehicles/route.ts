@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/store";
 
 const saveVehicleSchema = z.object({
+  vehicleId: z.string().optional(),
   plate: z
     .string()
     .min(4, "Plat nomor tidak valid")
@@ -17,6 +18,14 @@ const saveVehicleSchema = z.object({
     .regex(/^[A-Za-z0-9]{5}$/, "5 digit terakhir nomor rangka wajib 5 karakter"),
   ownerName: z.string().optional(),
   ownershipType: z.enum(["SENDIRI", "KELUARGA_KK"]).optional(),
+  ownerNik: z
+    .string()
+    .refine((v) => v === "" || /^\d{16}$/.test(v), "NIK pemilik wajib 16 digit angka")
+    .optional(),
+  kkNumber: z
+    .string()
+    .refine((v) => v === "" || /^\d{16}$/.test(v), "Nomor KK wajib 16 digit angka")
+    .optional(),
   bpkbNumber: z.string().optional(),
   brand: z.string().min(2, "Merk & tipe kendaraan wajib diisi"),
   vehicleType: z.enum([
@@ -33,8 +42,25 @@ const saveVehicleSchema = z.object({
     .int()
     .min(1980, "Tahun minimal 1980")
     .max(new Date().getFullYear() + 1, "Tahun kendaraan tidak valid"),
-  stnkExpiry: z.string().min(8, "Tanggal masa berlaku STNK wajib diisi"),
+  stnkExpiry: z.string().optional(),
   samsatRegion: z.string().min(3, "Wilayah Samsat wajib dipilih"),
+}).superRefine((data, ctx) => {
+  if (data.ownershipType === "KELUARGA_KK") {
+    if (!data.ownerName || data.ownerName.trim().length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ownerName"],
+        message: "Nama pemilik di STNK wajib diisi minimal 3 karakter",
+      });
+    }
+    if (!data.vehicleId && (!data.ownerNik || !/^\d{16}$/.test(data.ownerNik.trim()))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ownerNik"],
+        message: "NIK pemilik kendaraan wajib 16 digit angka",
+      });
+    }
+  }
 });
 
 export async function GET(req: NextRequest) {
@@ -67,12 +93,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const vehicle = await saveVehicleServer({
-    ...parsed.data,
-    ownerUid: user.uid,
-    ownerName: parsed.data.ownerName || user.name,
-  });
-  return NextResponse.json({ vehicle }, { status: 200 });
+  try {
+    const vehicle = await saveVehicleServer({
+      ...parsed.data,
+      ownerUid: user.uid,
+      ownerName: parsed.data.ownerName || user.name,
+      ownerNik: parsed.data.ownerNik?.trim() || undefined,
+      kkNumber: parsed.data.kkNumber?.trim() || undefined,
+    });
+    return NextResponse.json({ vehicle }, { status: 200 });
+  } catch (err) {
+    if (err instanceof Error && err.message === "FORBIDDEN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Gagal menyimpan kendaraan" },
+      { status: 400 }
+    );
+  }
 }
 
 export async function DELETE(req: NextRequest) {
@@ -87,8 +125,8 @@ export async function DELETE(req: NextRequest) {
   }
 
   try {
-    await deleteVehicleServer({ vehicleId, ownerUid: user.uid });
-    return NextResponse.json({ ok: true }, { status: 200 });
+    const result = await deleteVehicleServer({ vehicleId, ownerUid: user.uid });
+    return NextResponse.json({ ok: true, ...result }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && err.message === "FORBIDDEN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

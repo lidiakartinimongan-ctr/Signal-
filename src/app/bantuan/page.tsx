@@ -172,10 +172,10 @@ export default function BantuanPage() {
             pengguna melalui tab Live Chat di Portal Admin.
           </p>
           <Link
-            href="/admin"
+            href="/admin/chat"
             className="inline-flex h-11 items-center justify-center rounded-button bg-signal-blue-700 px-5 text-[14px] font-semibold text-white"
           >
-            Buka Live Chat di Portal Admin
+            Buka Live Chat Petugas
           </Link>
         </div>
       </div>

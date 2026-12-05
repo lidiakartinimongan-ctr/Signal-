@@ -1,5 +1,21 @@
 import type { SubmissionStatus, Transaction } from "@/types/transaction";
 
+export function computePaidTaxExpiryIso(
+  paidAtIso?: string,
+  fallbackIso?: string
+): string {
+  const parsed = paidAtIso ? Date.parse(paidAtIso) : NaN;
+  if (Number.isFinite(parsed)) {
+    const next = new Date(parsed);
+    next.setFullYear(next.getFullYear() + 1);
+    return next.toISOString();
+  }
+  if (fallbackIso) return fallbackIso;
+  const fallbackDate = new Date();
+  fallbackDate.setFullYear(fallbackDate.getFullYear() + 1);
+  return fallbackDate.toISOString();
+}
+
 export function normalizeTransaction(raw: Partial<Transaction> & { id: string }): Transaction {
   const now = raw.updatedAt || raw.createdAt || new Date().toISOString();
   const paymentStatus = raw.payment?.status || "PENDING";
@@ -21,6 +37,11 @@ export function normalizeTransaction(raw: Partial<Transaction> & { id: string })
     total: raw.bill?.total ?? 258500,
   };
 
+  const resolvedStnkExpiry =
+    paymentStatus === "LUNAS" && raw.payment?.paidAt
+      ? computePaidTaxExpiryIso(raw.payment.paidAt, raw.stnkExpiry || now)
+      : raw.stnkExpiry || now;
+
   return {
     id: raw.id,
     ownerUid: raw.ownerUid || "",
@@ -28,7 +49,7 @@ export function normalizeTransaction(raw: Partial<Transaction> & { id: string })
     vehicleId: raw.vehicleId || `veh-${raw.id}`,
     plate: raw.plate || "-",
     vehicleBrand: raw.vehicleBrand || "Kendaraan Bermotor",
-    stnkExpiry: raw.stnkExpiry || now,
+    stnkExpiry: resolvedStnkExpiry,
     submissionStatus: inferredSubmissionStatus,
     ds: {
       nikMasked: raw.ds?.nikMasked || "Belum dilengkapi",
@@ -50,7 +71,7 @@ export function normalizeTransaction(raw: Partial<Transaction> & { id: string })
     },
     bill,
     payment: {
-      method: raw.payment?.method || "DANA",
+      method: raw.payment?.method || "QRIS",
       provider: raw.payment?.provider || "midtrans",
       orderId: raw.payment?.orderId || raw.id,
       snapOrderId: raw.payment?.snapOrderId,
@@ -73,6 +94,7 @@ export function normalizeTransaction(raw: Partial<Transaction> & { id: string })
       address: raw.delivery?.address || raw.ds?.shippingAddress || "-",
       status: deliveryStatus,
       estimatedArrival: raw.delivery?.estimatedArrival || now,
+      arrivedAt: raw.delivery?.arrivedAt,
       handoverAt: raw.delivery?.handoverAt,
       handoverDelayHours: raw.delivery?.handoverDelayHours,
       slaBreached: raw.delivery?.slaBreached,

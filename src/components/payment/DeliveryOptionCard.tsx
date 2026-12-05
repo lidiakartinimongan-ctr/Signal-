@@ -10,10 +10,12 @@ export function DeliveryOptionCard({
   selected,
   onSelect,
   disabled,
+  outOfRegion = false,
 }: {
   selected: DeliveryOption;
   onSelect: (option: DeliveryOption) => void;
   disabled?: boolean;
+  outOfRegion?: boolean;
 }) {
   return (
     <div className="space-y-2">
@@ -24,13 +26,15 @@ export function DeliveryOptionCard({
       <div className="space-y-2" role="radiogroup" aria-label="Opsi pengiriman TBPKP">
         {DELIVERY_OPTIONS.map((opt) => {
           const isActive = selected === opt.id;
+          const localOnly = opt.id === "AMBIL_SAMSAT" || opt.id === "SAME_DAY";
+          const isOptionDisabled = Boolean(disabled || (outOfRegion && localOnly));
           return (
             <button
               key={opt.id}
               type="button"
               role="radio"
               aria-checked={isActive}
-              disabled={disabled}
+              disabled={isOptionDisabled}
               onClick={() => onSelect(opt.id)}
               data-testid={`delivery-option-${opt.id}`}
               className={cn(
@@ -38,7 +42,7 @@ export function DeliveryOptionCard({
                 isActive
                   ? "border-2 border-signal-blue-700 bg-signal-blue-50 shadow-card"
                   : "border border-signal-line bg-white hover:border-signal-blue-500/40",
-                disabled && "opacity-70 cursor-not-allowed"
+                isOptionDisabled && "opacity-60 cursor-not-allowed bg-slate-50/70"
               )}
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -65,6 +69,11 @@ export function DeliveryOptionCard({
                     <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
                       {opt.courier} • Estimasi {opt.etaText}
+                      {outOfRegion && localOnly && (
+                        <span className="ml-1 text-signal-amber-700 font-medium">
+                          (Hanya dalam wilayah)
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>

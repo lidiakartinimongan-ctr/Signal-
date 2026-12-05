@@ -3,10 +3,16 @@ import type { VehicleType } from "@/types/user";
 export type PaymentMethod =
   | "QRIS"
   | "BRIVA"
+  | "BNIVA"
+  | "MANDIRI_VA"
+  | "BCAVA"
+  | "SEABANK_VA"
+  | "OTHER_VA"
   | "GOPAY"
   | "DANA"
   | "OVO"
-  | "SHOPEEPAY";
+  | "SHOPEEPAY"
+  | "KANAL_PEMBAYARAN";
 
 export type PaymentStatus = "PENDING" | "LUNAS" | "EXPIRED" | "FAILED";
 
@@ -80,6 +86,7 @@ export interface DeliveryInfo {
   address: string;
   status: DeliveryStatus;
   estimatedArrival: string;
+  arrivedAt?: string;
   handoverAt?: string;
   handoverDelayHours?: number;
   slaBreached?: boolean;

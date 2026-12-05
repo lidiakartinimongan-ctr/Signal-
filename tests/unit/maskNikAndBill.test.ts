@@ -33,4 +33,23 @@ describe("NIK Masking, Staff Role, dan Custom Tagihan Admin", () => {
     expect(normalized.ds.adminNote).toBeUndefined();
     expect(normalized.submissionStatus).toBe("SIAP_BAYAR");
   });
+
+  it("menghitung masa berlaku pajak 1 tahun penuh sejak tanggal pembayaran lunas", () => {
+    const normalized = normalizeTransaction({
+      id: "2026120114060001",
+      ownerUid: "u1",
+      plate: "PA 2431 CM",
+      stnkExpiry: "2027-02-18T00:00:00.000Z",
+      submissionStatus: "LUNAS",
+      payment: {
+        method: "BRIVA",
+        provider: "midtrans",
+        orderId: "2026120114060001",
+        idempotencyKey: "PAY-1",
+        status: "LUNAS",
+        paidAt: "2026-12-01T05:06:00.000Z",
+      },
+    });
+    expect(normalized.stnkExpiry).toBe("2027-12-01T05:06:00.000Z");
+  });
 });

@@ -121,18 +121,34 @@ export function Header({ transaction }: { transaction: Transaction | null }) {
                 Belum ada notifikasi baru. Status pengajuan &amp; pembayaran tampil realtime.
               </p>
             ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className="rounded-lg bg-signal-blue-50/70 p-2.5 text-[12px]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-signal-blue-900">{n.title}</span>
-                    <span className="text-[10px] text-signal-inkFaint shrink-0">{n.at}</span>
+              notifications.map((n) => {
+                const content = (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-signal-blue-900">{n.title}</span>
+                      <span className="text-[10px] text-signal-inkFaint shrink-0">{n.at}</span>
+                    </div>
+                    <p className="mt-0.5 text-signal-inkSoft leading-snug">{n.body}</p>
+                  </>
+                );
+                return n.href ? (
+                  <Link
+                    key={n.id}
+                    href={n.href}
+                    onClick={() => setNotifOpen(false)}
+                    className="block rounded-lg bg-signal-blue-50/70 p-2.5 text-[12px] hover:bg-signal-blue-100/70 transition-colors"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div
+                    key={n.id}
+                    className="rounded-lg bg-signal-blue-50/70 p-2.5 text-[12px]"
+                  >
+                    {content}
                   </div>
-                  <p className="mt-0.5 text-signal-inkSoft leading-snug">{n.body}</p>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

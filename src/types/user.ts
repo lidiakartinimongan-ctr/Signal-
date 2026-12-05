@@ -15,6 +15,7 @@ export interface SignalUser {
   email: string;
   phone: string;
   nikMasked: string;
+  kkNumberMasked?: string;
   address?: UserAddress;
   role: UserRole;
   profileCompleted?: boolean;
@@ -43,6 +44,8 @@ export interface Vehicle {
   ownerUid: string;
   ownerName?: string;
   ownershipType?: VehicleOwnershipType;
+  ownerNikMasked?: string;
+  kkNumberMasked?: string;
   plate: string;
   chassisLast5: string;
   bpkbNumber?: string;
